@@ -5,6 +5,7 @@ import { buildConnectionOptions } from '../../config/database';
 const CA_PATH = path.join(__dirname, '..', '..', '..', 'certs', 'supabase-prod-ca-2021.crt');
 
 const base = { NODE_ENV: 'production' as const, DB_SSL: false, isServerless: false };
+const serverless = { ...base, DB_SSL: true, isServerless: true };
 
 describe('buildConnectionOptions', () => {
   it('não usa SSL quando DB_SSL é false', () => {
@@ -18,6 +19,10 @@ describe('buildConnectionOptions', () => {
     });
   });
 
+  it('na Vercel se recusa a conectar sem SSL', () => {
+    expect(() => buildConnectionOptions({ ...base, isServerless: true })).toThrow('DB_SSL=true');
+  });
+
   it('no modo servidor em produção mantém migrationsRun e o pool padrão', () => {
     const options = buildConnectionOptions(base);
 
@@ -27,7 +32,7 @@ describe('buildConnectionOptions', () => {
 
   it('na Vercel não roda migrations nem sincroniza o esquema', () => {
     for (const NODE_ENV of ['production', 'development'] as const) {
-      const options = buildConnectionOptions({ ...base, NODE_ENV, isServerless: true });
+      const options = buildConnectionOptions({ ...serverless, NODE_ENV });
 
       expect(options.migrationsRun).toBe(false);
       expect(options.synchronize).toBe(false);
@@ -35,7 +40,7 @@ describe('buildConnectionOptions', () => {
   });
 
   it('na Vercel usa pool pequeno com ociosidade curta', () => {
-    expect(buildConnectionOptions({ ...base, isServerless: true }).extra).toEqual({
+    expect(buildConnectionOptions(serverless).extra).toEqual({
       max: 3,
       idleTimeoutMillis: 5000,
       connectionTimeoutMillis: 10000,
@@ -43,7 +48,7 @@ describe('buildConnectionOptions', () => {
   });
 
   it('respeita DB_POOL_MAX na Vercel', () => {
-    const options = buildConnectionOptions({ ...base, isServerless: true, DB_POOL_MAX: 1 });
+    const options = buildConnectionOptions({ ...serverless, DB_POOL_MAX: 1 });
 
     expect(options.extra).toMatchObject({ max: 1 });
   });

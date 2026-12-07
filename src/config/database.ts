@@ -18,6 +18,10 @@ interface ConnectionConfig {
  */
 export function buildConnectionOptions(config: ConnectionConfig) {
   const { NODE_ENV, DB_SSL, DB_POOL_MAX, isServerless } = config;
+  // Falhar ao subir é melhor do que mandar a senha do banco em claro pela internet
+  if (isServerless && !DB_SSL) {
+    throw new Error('Na Vercel a conexão com o banco exige DB_SSL=true');
+  }
   const isManagedDatabase = DB_SSL || isServerless;
 
   return {
