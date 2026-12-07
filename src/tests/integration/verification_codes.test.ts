@@ -220,6 +220,74 @@ describe('códigos de 6 dígitos', () => {
       expect(results.map((result) => result.status).sort()).toEqual(['fulfilled', 'rejected']);
     });
 
+    describe('limite de 5 códigos por hora', () => {
+      const state = async (email: string) => {
+        const [row] = await TestDataSource.query(
+          `SELECT reset_password_code AS code, reset_password_attempts AS attempts
+           FROM users WHERE email = $1`,
+          [email],
+        );
+        return row;
+      };
+
+      // Envelhece a janela pelo relógio do banco
+      const ageWindow = (email: string, minutes: number) =>
+        TestDataSource.query(
+          `UPDATE users SET reset_code_window_started_at = now() - make_interval(mins => $2)
+           WHERE email = $1`,
+          [email, minutes],
+        );
+
+      const exhaust = async () => {
+        const { email } = await request();
+        for (let i = 1; i < 5; i++) await request(email);
+        return email;
+      };
+
+      it('o 6º pedido responde igual, sem trocar código, zerar tentativas ou enviar', async () => {
+        const email = await exhaust();
+        const code = sent[sent.length - 1];
+        await fail(() => service.verifyCode(email, wrong(code)), 3);
+        const before = await state(email);
+        const startedAt = process.hrtime.bigint();
+
+        await expect(service.forgotPassword(email)).resolves.toBeUndefined();
+
+        // Mesma espera de quando o e-mail não tem conta, para o tempo não denunciar o limite
+        expect(Number(process.hrtime.bigint() - startedAt) / 1e6).toBeGreaterThanOrEqual(450);
+        expect(await state(email)).toEqual(before);
+        expect(before).toEqual({ code, attempts: 3 });
+        expect(sent).toHaveLength(5);
+      });
+
+      it('meia hora depois o limite continua valendo', async () => {
+        const email = await exhaust();
+        await ageWindow(email, 30);
+
+        await service.forgotPassword(email);
+
+        expect(sent).toHaveLength(5);
+      });
+
+      it('depois de uma hora volta a enviar', async () => {
+        const email = await exhaust();
+        await ageWindow(email, 61);
+
+        const { code } = await request(email);
+
+        expect(sent).toHaveLength(6);
+        await expect(service.verifyCode(email, code)).resolves.toBe(true);
+      });
+
+      it('pedidos simultâneos não passam do limite', async () => {
+        const { email } = await request();
+
+        await Promise.all(Array.from({ length: 20 }, () => service.forgotPassword(email)));
+
+        expect(sent).toHaveLength(5);
+      });
+    });
+
     it('o código não vale mais depois de trocar a senha', async () => {
       const { email, code } = await request();
       await service.resetPassword(email, code, NEW_PASSWORD);

@@ -15,7 +15,7 @@ import {
 } from '../schemas/userSchemas';
 import { authMiddleware } from '../middlewares/authMiddleware';
 import { recaptchaMiddleware } from '../middlewares/recaptchaMiddleware';
-import { authLimiter, codeLimiter } from '../../config/rateLimits';
+import { authLimiter, codeLimiter, codeRequestLimiter } from '../../config/rateLimits';
 
 const router = Router();
 const authController = container.resolve(AuthController);
@@ -42,6 +42,7 @@ router.post('/logout', authController.logout.bind(authController));
 router.post(
   '/forgot-password',
   codeLimiter,
+  codeRequestLimiter,
   recaptchaMiddleware,
   validate(forgotPasswordSchema),
   authController.forgotPassword.bind(authController),
@@ -73,6 +74,7 @@ router.post(
 router.post(
   '/request-verification',
   codeLimiter,
+  codeRequestLimiter,
   validate(requestCheckoutVerificationSchema),
   authController.requestEmailVerification.bind(authController),
 );

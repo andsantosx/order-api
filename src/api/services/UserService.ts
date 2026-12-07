@@ -243,26 +243,48 @@ export class UserService {
     const sanitized = sanitizeUserData({ email });
     const user = await this.userRepository.findOneBy({ email: sanitized.email });
 
-    // Se o usuário não existir, retornamos sucesso silencioso por segurança
-    // Mas não enviamos email se não existir
-    if (!user) {
+    // Gera código de 6 dígitos
+    const code = generateCode();
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 minutos
+
+    // Sem conta ou com os códigos da hora esgotados: sucesso silencioso, sem enviar e-mail,
+    // para a resposta não revelar nenhum dos dois casos
+    if (!user || !(await this.saveResetCode(user.id, code, expiresAt))) {
       // Pequeno delay para evitar timing attacks
       await new Promise((resolve) => setTimeout(resolve, 500 + Math.random() * 500));
       return;
     }
 
-    // Gera código de 6 dígitos
-    const code = generateCode();
-    const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 minutos
-
-    user.resetPasswordCode = code;
-    user.resetPasswordExpiresAt = expiresAt;
-    user.resetPasswordAttempts = 0;
-
-    await this.userRepository.save(user);
-
     // Envia o email
     await this.emailService.sendPasswordResetEmail(user.email, user.name, code);
+  }
+
+  /**
+   * Grava o código de recuperação, respeitando o limite de códigos por conta.
+   * Cada código novo devolve as tentativas, então sem esse limite elas seriam infinitas.
+   * É um único comando para o limite valer entre instâncias e pedidos simultâneos.
+   *
+   * @returns false se a conta já esgotou os códigos desta hora (nada é alterado)
+   */
+  private async saveResetCode(userId: string, code: string, expiresAt: Date): Promise<boolean> {
+    // A janela recomeça no primeiro pedido ou depois de uma hora, sempre pelo relógio do banco
+    const startsWindow = `(reset_codes_in_window = 0
+      OR reset_code_window_started_at <= now() - interval '1 hour')`;
+
+    // Em UPDATE, o driver do Postgres devolve [linhas, quantidade alterada]
+    const [, affected]: [unknown, number] = await this.userRepository.query(
+      `UPDATE users SET
+         reset_password_code = $2,
+         reset_password_expires_at = $3,
+         reset_password_attempts = 0,
+         reset_codes_in_window = CASE WHEN ${startsWindow} THEN 1 ELSE reset_codes_in_window + 1 END,
+         reset_code_window_started_at =
+           CASE WHEN ${startsWindow} THEN now() ELSE reset_code_window_started_at END
+       WHERE id = $1 AND (${startsWindow} OR reset_codes_in_window < $4)`,
+      [userId, code, expiresAt, SECURITY.MAX_CODES_PER_EMAIL_PER_HOUR],
+    );
+
+    return affected > 0;
   }
 
   /**

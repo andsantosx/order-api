@@ -73,6 +73,27 @@ export const codeLimiter = rateLimit({
 });
 
 /**
+ * Rate Limiter para pedidos que disparam e-mail com código
+ *
+ * Conta também os pedidos bem-sucedidos, que o codeLimiter ignora
+ * Limite: 10 pedidos por 15 minutos por IP, somando as rotas abaixo
+ *
+ * Aplicar em:
+ * - POST /api/auth/forgot-password
+ * - POST /api/auth/request-verification
+ */
+export const codeRequestLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: {
+    status: 'error',
+    message: 'Muitas tentativas. Aguarde alguns minutos e tente de novo.',
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+/**
  * Rate Limiter para Criação de Pedidos
  *
  * Previne spam e abuso do sistema de pedidos

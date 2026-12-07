@@ -7,6 +7,7 @@ import request from 'supertest';
 import app from '../../app';
 import { EmailService } from '../../api/services/EmailService';
 import { EmailVerification } from '../../api/entities/EmailVerification';
+import { User } from '../../api/entities/User';
 
 const LOGIN_MESSAGE = 'Muitas tentativas de login. Tente novamente em 15 minutos.';
 const NEUTRAL_MESSAGE = 'Muitas tentativas. Aguarde alguns minutos e tente de novo.';
@@ -94,6 +95,47 @@ describe('limites por IP das rotas de autenticação', () => {
       expect(res.body).toEqual({ status: 'error', message: NEUTRAL_MESSAGE });
     }
     // O balde do login é outro
+    expect((await wrongLogin()).status).toBe(401);
+  });
+
+  const forgotPassword = (email: string) =>
+    post('forgot-password', { email, recaptchaToken: 'token-de-teste' });
+
+  it('forgot-password responde igual com envio, no limite e sem conta', async () => {
+    const send = jest
+      .spyOn(EmailService.prototype, 'sendPasswordResetEmail')
+      .mockResolvedValue(undefined);
+    const email = newEmail();
+    await TestDataSource.getRepository(User).save({ name: 'Teste', email, passwordHash: 'x' });
+
+    const first = await forgotPassword(email);
+    for (let i = 1; i < 5; i++) await forgotPassword(email);
+    const overLimit = await forgotPassword(email);
+    const unknown = await forgotPassword(newEmail());
+
+    expect(send).toHaveBeenCalledTimes(5);
+    for (const res of [overLimit, unknown]) {
+      expect(res.status).toBe(first.status);
+      expect(res.body).toEqual(first.body);
+    }
+    expect(first.status).toBe(200);
+  });
+
+  it('pedidos de código bem-sucedidos também contam: 10 por IP', async () => {
+    for (let i = 0; i < 9; i++) {
+      expect((await post('request-verification', { email: newEmail() })).status).toBe(200);
+    }
+    expect((await forgotPassword(newEmail())).status).toBe(200);
+
+    for (const res of [
+      await post('request-verification', { email: newEmail() }),
+      await forgotPassword(newEmail()),
+    ]) {
+      expect(res.status).toBe(429);
+      expect(res.body).toEqual({ status: 'error', message: NEUTRAL_MESSAGE });
+    }
+    // Digitar o código recebido e fazer login seguem liberados
+    expect((await post('verify-code')).status).toBe(400);
     expect((await wrongLogin()).status).toBe(401);
   });
 

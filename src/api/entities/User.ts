@@ -47,6 +47,18 @@ export class User {
   @Column({ name: 'reset_password_attempts', default: 0, select: false })
   resetPasswordAttempts?: number;
 
+  // Códigos de recuperação enviados na janela de uma hora que começou em resetCodeWindowStartedAt
+  @Column({ name: 'reset_codes_in_window', default: 0, select: false })
+  resetCodesInWindow?: number;
+
+  @Column({
+    name: 'reset_code_window_started_at',
+    type: 'timestamp',
+    default: () => 'now()',
+    select: false,
+  })
+  resetCodeWindowStartedAt?: Date;
+
   /**
    * Método toJSON para sanitizar a saída automática da API.
    * Mascara dados sensíveis antes de enviar ao frontend.
@@ -57,6 +69,8 @@ export class User {
       resetPasswordCode: _resetPasswordCode,
       resetPasswordExpiresAt: _resetPasswordExpiresAt,
       resetPasswordAttempts: _resetPasswordAttempts,
+      resetCodesInWindow: _resetCodesInWindow,
+      resetCodeWindowStartedAt: _resetCodeWindowStartedAt,
       ...user
     } = this;
     return user;
