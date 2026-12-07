@@ -6,6 +6,7 @@ jest.mock('../../data-source', () => ({
 import request from 'supertest';
 import app from '../../app';
 import { env } from '../../config/env';
+import { trackBackgroundTask } from '../../utils/backgroundTasks';
 import { OrderExpirationJob } from '../../api/jobs/OrderExpirationJob';
 import { CartAbandonmentJob } from '../../api/jobs/CartAbandonmentJob';
 import { CheckoutAbandonmentJob } from '../../api/jobs/CheckoutAbandonmentJob';
@@ -86,6 +87,22 @@ describe('POST /api/internal/jobs/:job', () => {
       }
     },
   );
+
+  it('só responde depois do trabalho em segundo plano que o job gerou', async () => {
+    let emailSent = false;
+    jobs['order-expiration'].mockImplementation(async () => {
+      trackBackgroundTask(
+        new Promise<void>((resolve) => setTimeout(resolve, 50)).then(() => {
+          emailSent = true;
+        }),
+      );
+      return true;
+    });
+
+    await call('order-expiration', `Bearer ${SECRET}`);
+
+    expect(emailSent).toBe(true);
+  });
 
   it('500 com ok false quando a rotina falha', async () => {
     jobs['cart-abandonment'].mockResolvedValue(false);

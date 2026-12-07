@@ -4,6 +4,7 @@ import { OrderExpirationJob } from '../jobs/OrderExpirationJob';
 import { CartAbandonmentJob } from '../jobs/CartAbandonmentJob';
 import { CheckoutAbandonmentJob } from '../jobs/CheckoutAbandonmentJob';
 import { HTTP_STATUS } from '../../constants';
+import { flushBackgroundTasks } from '../../utils/backgroundTasks';
 
 const JOBS = new Map<string, () => Promise<boolean>>([
   ['order-expiration', () => OrderExpirationJob.checkExpirations()],
@@ -16,7 +17,8 @@ export class InternalJobController {
   /**
    * POST /api/internal/jobs/:job
    *
-   * Executa uma rotina agendada e só responde quando ela termina.
+   * Executa uma rotina agendada e só responde quando ela e os e-mails que gerou terminam,
+   * porque o agendador pode desistir da conexão antes.
    */
   async run(req: Request, res: Response, next: NextFunction) {
     try {
@@ -31,6 +33,7 @@ export class InternalJobController {
 
       const start = Date.now();
       const ok = await execute();
+      await flushBackgroundTasks();
 
       return res
         .status(ok ? HTTP_STATUS.OK : HTTP_STATUS.INTERNAL_SERVER_ERROR)
