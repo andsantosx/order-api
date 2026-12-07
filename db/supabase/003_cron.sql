@@ -47,7 +47,7 @@ BEGIN
   SELECT r.status INTO v_status
     FROM extensions.http(ROW('POST', v_base || '/api/internal/jobs/' || p_job, v_headers,
                              'application/json', '{}')::extensions.http_request) AS r;
-  IF v_status IS NULL OR v_status >= 400 THEN
+  IF v_status IS NULL OR v_status NOT BETWEEN 200 AND 299 THEN
     -- Sem URL nem cabeçalho na mensagem: ela vai para cron.job_run_details.
     RAISE EXCEPTION 'order cron: job % respondeu HTTP %', p_job, coalesce(v_status::text, 'sem status');
   END IF;
