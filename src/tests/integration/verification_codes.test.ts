@@ -130,13 +130,26 @@ describe('códigos de 6 dígitos', () => {
       await expect(ask(`outro${++seq}@example.com`)).resolves.toBeUndefined();
     });
 
+    // Envelhece a janela pelo relógio do banco, que pode ter fuso diferente do processo
+    const ageWindow = (email: string, minutes: number) =>
+      repository().query(
+        `UPDATE email_verifications
+         SET code_window_started_at = now() - make_interval(mins => $2) WHERE email = $1`,
+        [email, minutes],
+      );
+
+    it('meia hora depois o limite continua valendo', async () => {
+      const email = `limite${++seq}@example.com`;
+      await askTimes(email, 5);
+      await ageWindow(email, 30);
+
+      await expect(ask(email)).rejects.toMatchObject({ statusCode: 429 });
+    });
+
     it('depois de uma hora o e-mail volta a receber 5 códigos', async () => {
       const email = `limite${++seq}@example.com`;
       await askTimes(email, 5);
-      await repository().update(
-        { email },
-        { codeWindowStartedAt: new Date(Date.now() - 61 * 60 * 1000) },
-      );
+      await ageWindow(email, 61);
 
       await askTimes(email, 5);
 

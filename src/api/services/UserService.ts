@@ -380,15 +380,14 @@ export class UserService {
     code: string,
     expiresAt: Date,
   ): Promise<boolean> {
-    const now = new Date();
-    const oneHourAgo = new Date(now.getTime() - 60 * 60 * 1000);
-    // A janela recomeça no primeiro pedido ou depois de uma hora
-    const startsWindow = `(v.codes_in_window = 0 OR v.code_window_started_at <= $5)`;
+    // A janela recomeça no primeiro pedido ou depois de uma hora, sempre pelo relógio do banco
+    const startsWindow = `(v.codes_in_window = 0
+      OR v.code_window_started_at <= now() - interval '1 hour')`;
 
     const saved: unknown[] = await this.emailVerificationRepository.query(
       `INSERT INTO email_verifications AS v
          (email, code, expires_at, is_verified, attempts, codes_in_window, code_window_started_at)
-       VALUES ($1, $2, $3, false, 0, 1, $4)
+       VALUES ($1, $2, $3, false, 0, 1, now())
        ON CONFLICT (email) DO UPDATE SET
          code = EXCLUDED.code,
          expires_at = EXCLUDED.expires_at,
@@ -397,10 +396,10 @@ export class UserService {
          updated_at = now(),
          codes_in_window = CASE WHEN ${startsWindow} THEN 1 ELSE v.codes_in_window + 1 END,
          code_window_started_at =
-           CASE WHEN ${startsWindow} THEN $4 ELSE v.code_window_started_at END
-       WHERE ${startsWindow} OR v.codes_in_window < $6
+           CASE WHEN ${startsWindow} THEN now() ELSE v.code_window_started_at END
+       WHERE ${startsWindow} OR v.codes_in_window < $4
        RETURNING email`,
-      [email, code, expiresAt, now, oneHourAgo, SECURITY.MAX_CODES_PER_EMAIL_PER_HOUR],
+      [email, code, expiresAt, SECURITY.MAX_CODES_PER_EMAIL_PER_HOUR],
     );
 
     return saved.length > 0;
