@@ -1,7 +1,7 @@
 import winston from 'winston';
 import path from 'path';
 
-import { isProduction } from './env';
+import { isProduction, isServerless } from './env';
 
 const { combine, timestamp, printf, colorize, errors } = winston.format;
 
@@ -34,7 +34,8 @@ const transports: winston.transport[] = [
 ];
 
 // Only add file logging if NOT in production to avoid permission issues
-if (!isProduction()) {
+// (na Vercel o sistema de arquivos é somente leitura)
+if (!isProduction() && !isServerless()) {
   transports.push(
     new winston.transports.File({
       filename: path.join('logs', 'error.log'),
