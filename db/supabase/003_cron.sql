@@ -1,12 +1,15 @@
--- Executar como postgres. Agenda os 3 jobs (a cada 30 min) chamando a API por HTTP.
+-- Executar como postgres, numa transação só:
+--   psql -v ON_ERROR_STOP=1 --single-transaction -f db/supabase/003_cron.sql
+-- Prepara o agendador (extensões, configuração e a função que chama a API por HTTP). Seguro para
+-- reaplicar: NÃO cria nem religa job. O agendamento fica no 004_cron_schedule.sql, rodado só na virada.
 -- URL e segredos ficam em order_internal.cron_settings, gravados COMO postgres via psql a partir do
 -- Keychain (nunca neste arquivo, nunca com permissão temporária ao order_api): api_base_url,
 -- cron_secret e, só em prévia, vercel_bypass.
 -- A chamada usa a extensão http (síncrona, na própria sessão do pg_cron). NÃO usar pg_net: ele dá
 -- a PUBLIC todos os privilégios nas tabelas da fila, e um gatilho criado pelo order_api nelas roda
 -- como postgres (relatório de segurança de 2026-12-07, achado 7). O REVOKE não tem efeito na Supabase.
--- A http não faz retentativa; o pg_cron não sobrepõe execuções do mesmo job. Se a API não responder
--- em 60 s ou devolver erro, a execução fica como "failed" em cron.job_run_details.
+-- A http não faz retentativa; o pg_cron não sobrepõe execuções do mesmo job. Sem configuração, sem
+-- resposta em 60 s ou com resposta fora de 2xx, a execução fica como "failed" em cron.job_run_details.
 CREATE EXTENSION IF NOT EXISTS pg_cron;
 DROP EXTENSION IF EXISTS pg_net;
 CREATE EXTENSION IF NOT EXISTS http WITH SCHEMA extensions;
@@ -35,8 +38,8 @@ BEGIN
   SELECT value INTO v_secret FROM order_internal.cron_settings WHERE key = 'cron_secret';
   SELECT value INTO v_bypass FROM order_internal.cron_settings WHERE key = 'vercel_bypass';
   IF v_base IS NULL OR v_secret IS NULL THEN
-    RAISE NOTICE 'order cron sem configuração; job % ignorado', p_job;
-    RETURN NULL;
+    -- Falha visível: configuração apagada ou tabela ilegível não pode passar por sucesso.
+    RAISE EXCEPTION 'order cron sem configuração (api_base_url/cron_secret); job % não chamado', p_job;
   END IF;
   v_headers := ARRAY[extensions.http_header('Authorization', 'Bearer ' || v_secret)];
   IF v_bypass IS NOT NULL THEN
@@ -55,7 +58,3 @@ BEGIN
 END;
 $fn$;
 REVOKE ALL ON FUNCTION order_internal.dispatch_job(text) FROM PUBLIC, anon, authenticated, order_api;
-
-SELECT cron.schedule('order-expiration', '*/30 * * * *', $$select order_internal.dispatch_job('order-expiration')$$);
-SELECT cron.schedule('cart-abandonment', '*/30 * * * *', $$select order_internal.dispatch_job('cart-abandonment')$$);
-SELECT cron.schedule('checkout-abandonment', '*/30 * * * *', $$select order_internal.dispatch_job('checkout-abandonment')$$);

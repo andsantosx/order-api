@@ -8,7 +8,11 @@ já existentes, então um banco do zero é montado assim:
    status/tamanhos-base e as 24 migrations marcadas como aplicadas.
    Gerado com `schema:sync` + seeds e conferido com `schema:log` = sem diferença.
 3. `002_hardening.sql` (como postgres): RLS ligado e nenhum acesso para `anon`/`authenticated`.
-4. `003_cron.sql` (como postgres): agendamento dos 3 jobs de 30 min (pg_cron + extensão http; pg_net não pode ficar instalado: ver o cabeçalho do arquivo).
+4. `003_cron.sql` (como postgres, `psql -v ON_ERROR_STOP=1 --single-transaction`): extensões pg_cron + http,
+   `cron_settings` e a função `dispatch_job`. Não cria job; pode ser reaplicado. O pg_net não pode ficar
+   instalado (ver o cabeçalho do arquivo). Conferir depois: `select count(*) from pg_namespace where nspname = 'net'` = 0
+   e `select extnamespace::regnamespace from pg_extension where extname = 'http'` = extensions.
+5. `004_cron_schedule.sql` (como postgres, uma vez, só na virada): cria os 3 jobs de 30 min.
 
 Migrations novas continuam pelo TypeORM (`npm run migration:run`), fora do cold start.
 
