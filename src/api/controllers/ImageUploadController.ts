@@ -32,5 +32,6 @@ export async function uploadProductImage(
     width: result.width,
     height: result.height,
     sizeBytes: result.size,
+    backgroundRemoved: result.backgroundRemoved,
   });
 }

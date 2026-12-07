@@ -20,52 +20,69 @@ export interface ImgBBUploadResult {
   size: number;
   width: number;
   height: number;
+  backgroundRemoved: boolean;
 }
+
+const REMOVE_BG_FAILED = 'remove.bg falhou; a foto sobe sem remover o fundo';
 
 /**
  * Remove o fundo da imagem usando a API do remove.bg.
+ * Devolve null em qualquer falha, para o upload seguir com a foto original.
  */
-async function removeBackground(buffer: Buffer): Promise<Buffer> {
+async function removeBackground(buffer: Buffer): Promise<Buffer | null> {
   log.info('Iniciando remoção de fundo com remove.bg', {
     size: `${(buffer.length / 1024 / 1024).toFixed(2)}MB`,
   });
 
-  const response = await fetch(REMOVE_BG_URL, {
-    method: 'POST',
-    headers: {
-      'X-Api-Key': env.REMOVEBG_API_KEY,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      image_file_b64: buffer.toString('base64'),
-      size: 'auto',
-    }),
-    signal: AbortSignal.timeout(45_000), // Aumentado para 45s para imagens pesadas
-  });
-
-  if (!response.ok) {
-    const errorData = (await response.json().catch(() => ({}))) as any;
-    const apiError = errorData.errors?.[0]?.title || 'Erro desconhecido na API';
-
-    log.error('remove.bg retornou erro HTTP', {
-      status: response.status,
-      apiError,
-      errorData,
+  try {
+    const response = await fetch(REMOVE_BG_URL, {
+      method: 'POST',
+      headers: {
+        'X-Api-Key': env.REMOVEBG_API_KEY,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        image_file_b64: buffer.toString('base64'),
+        size: 'auto',
+      }),
+      signal: AbortSignal.timeout(45_000), // Aumentado para 45s para imagens pesadas
     });
 
-    if (response.status === 402) {
-      throw new AppError(
-        'Seus créditos no remove.bg acabaram. Verifique sua conta.',
-        HTTP_STATUS.PAYMENT_REQUIRED,
-      );
+    if (!response.ok) {
+      const errorData = (await response.json().catch(() => ({}))) as {
+        errors?: { code?: string }[];
+      };
+      log.warn(REMOVE_BG_FAILED, { status: response.status, code: errorData.errors?.[0]?.code });
+      return null;
     }
 
-    throw new AppError(`Falha ao remover o fundo: ${apiError}.`, HTTP_STATUS.BAD_GATEWAY);
+    const arrayBuffer = await response.arrayBuffer();
+    log.info('Remoção de fundo concluída com sucesso');
+    return Buffer.from(arrayBuffer);
+  } catch (error) {
+    // Só o nome: a mensagem de um erro de cabeçalho inclui a chave
+    log.warn(REMOVE_BG_FAILED, { error: (error as Error).name });
+    return null;
   }
+}
 
-  const arrayBuffer = await response.arrayBuffer();
-  log.info('Remoção de fundo concluída com sucesso');
-  return Buffer.from(arrayBuffer);
+/**
+ * Prepara a foto que não teve o fundo removido: sem moldura, só cabe em 1200x1200.
+ */
+async function normalizeOriginalImage(buffer: Buffer): Promise<Buffer> {
+  try {
+    return await sharp(buffer)
+      .rotate() // orientação EXIF
+      .resize({ width: 1200, height: 1200, fit: 'inside', withoutEnlargement: true })
+      .flatten({ background: '#ffffff' }) // JPEG não tem transparência; sem isto vira preto
+      .jpeg({ quality: 92 })
+      .toBuffer();
+  } catch {
+    throw new AppError(
+      'Não foi possível ler a imagem. Envie outro arquivo.',
+      HTTP_STATUS.BAD_REQUEST,
+    );
+  }
 }
 
 async function processImageWithWhiteBackground(inputBuffer: Buffer): Promise<Buffer> {
@@ -121,7 +138,7 @@ async function processImageWithWhiteBackground(inputBuffer: Buffer): Promise<Buf
 /**
  * Fluxo completo de upload:
  * 1. Remove background (remove.bg)
- * 2. Processa com Sharp (800x800, fundo branco)
+ * 2. Processa com Sharp (1200x1200, fundo branco; se a remoção falhar, mantém o fundo)
  * 3. Envia para ImgBB
  */
 export async function uploadToImgBB(
@@ -148,8 +165,10 @@ export async function uploadToImgBB(
   // 1. Remove o fundo
   const noBgBuffer = await removeBackground(buffer);
 
-  // 2. Padroniza a imagem (fundo branco, 800x800)
-  const finalBuffer = await processImageWithWhiteBackground(noBgBuffer);
+  // 2. Padroniza a imagem
+  const finalBuffer = noBgBuffer
+    ? await processImageWithWhiteBackground(noBgBuffer)
+    : await normalizeOriginalImage(buffer);
 
   // 3. Converte para base64 para envio ao ImgBB
   const base64Image = finalBuffer.toString('base64');
@@ -207,5 +226,6 @@ export async function uploadToImgBB(
     size: data.data.size,
     width: data.data.width,
     height: data.data.height,
+    backgroundRemoved: noBgBuffer !== null,
   };
 }
