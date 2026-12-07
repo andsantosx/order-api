@@ -105,6 +105,55 @@ describe('códigos de 6 dígitos', () => {
     });
   });
 
+  describe('limite de códigos por e-mail', () => {
+    const repository = () => TestDataSource.getRepository(EmailVerification);
+    const ask = (email: string) => service.requestEmailVerification(email);
+    const askTimes = async (email: string, times: number) => {
+      for (let i = 0; i < times; i++) await ask(email);
+    };
+
+    it('o 6º pedido na mesma hora recebe 429, sem trocar o código nem enviar e-mail', async () => {
+      const email = `limite${++seq}@example.com`;
+      await askTimes(email, 5);
+      const lastCode = sent[4];
+
+      await expect(ask(email)).rejects.toMatchObject({ statusCode: 429 });
+
+      expect(sent).toHaveLength(5);
+      await expect(service.verifyEmailCode(email, lastCode)).resolves.toEqual({ verified: true });
+    });
+
+    it('o limite de um e-mail não afeta outro', async () => {
+      const email = `limite${++seq}@example.com`;
+      await askTimes(email, 5);
+
+      await expect(ask(`outro${++seq}@example.com`)).resolves.toBeUndefined();
+    });
+
+    it('depois de uma hora o e-mail volta a receber 5 códigos', async () => {
+      const email = `limite${++seq}@example.com`;
+      await askTimes(email, 5);
+      await repository().update(
+        { email },
+        { codeWindowStartedAt: new Date(Date.now() - 61 * 60 * 1000) },
+      );
+
+      await askTimes(email, 5);
+
+      expect(sent).toHaveLength(10);
+      await expect(ask(email)).rejects.toMatchObject({ statusCode: 429 });
+    });
+
+    it('pedidos simultâneos não passam do limite', async () => {
+      const email = `limite${++seq}@example.com`;
+
+      const results = await Promise.allSettled(Array.from({ length: 20 }, () => ask(email)));
+
+      expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(5);
+      expect(sent).toHaveLength(5);
+    });
+  });
+
   describe('recuperação de senha', () => {
     const request = async (email?: string) => {
       if (!email) {

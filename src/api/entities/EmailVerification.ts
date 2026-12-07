@@ -18,6 +18,13 @@ export class EmailVerification {
   @Column({ default: 0 })
   attempts!: number;
 
+  // Códigos pedidos na janela de uma hora que começou em codeWindowStartedAt
+  @Column({ name: 'codes_in_window', default: 0 })
+  codesInWindow!: number;
+
+  @Column({ name: 'code_window_started_at', type: 'timestamp', default: () => 'now()' })
+  codeWindowStartedAt!: Date;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt!: Date;
 

@@ -16,6 +16,9 @@ export const SECURITY = {
   /** Erros permitidos em cada código de verificação de 6 dígitos */
   MAX_CODE_ATTEMPTS: 5,
 
+  /** Códigos de verificação que um e-mail pode pedir por hora */
+  MAX_CODES_PER_EMAIL_PER_HOUR: 5,
+
   /** Tamanho mínimo da senha do usuário */
   MIN_PASSWORD_LENGTH: 6,
 

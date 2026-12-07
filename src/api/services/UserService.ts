@@ -358,29 +358,52 @@ export class UserService {
     const code = generateCode();
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 minutos
 
-    // Salva ou atualiza a verificação pendente
-    let verification = await this.emailVerificationRepository.findOneBy({
-      email: sanitized.email,
-    });
-
-    if (verification) {
-      verification.code = code;
-      verification.expiresAt = expiresAt;
-      verification.isVerified = false;
-      verification.attempts = 0;
-    } else {
-      verification = this.emailVerificationRepository.create({
-        email: sanitized.email,
-        code,
-        expiresAt,
-        isVerified: false,
-      });
+    if (!(await this.savePendingVerification(sanitized.email!, code, expiresAt))) {
+      throw new AppError(
+        'Muitos códigos pedidos para este e-mail. Use o último recebido ou tente em 1 hora.',
+        HTTP_STATUS.TOO_MANY_REQUESTS,
+      );
     }
-
-    await this.emailVerificationRepository.save(verification);
 
     // Envia o e-mail com o código
     await this.emailService.sendEmailVerificationEmail(sanitized.email!, code);
+  }
+
+  /**
+   * Grava o código pendente, respeitando o limite de códigos por e-mail.
+   * É um único comando para o limite valer entre instâncias e pedidos simultâneos.
+   *
+   * @returns false se o e-mail já esgotou os códigos desta hora (nada é alterado)
+   */
+  private async savePendingVerification(
+    email: string,
+    code: string,
+    expiresAt: Date,
+  ): Promise<boolean> {
+    const now = new Date();
+    const oneHourAgo = new Date(now.getTime() - 60 * 60 * 1000);
+    // A janela recomeça no primeiro pedido ou depois de uma hora
+    const startsWindow = `(v.codes_in_window = 0 OR v.code_window_started_at <= $5)`;
+
+    const saved: unknown[] = await this.emailVerificationRepository.query(
+      `INSERT INTO email_verifications AS v
+         (email, code, expires_at, is_verified, attempts, codes_in_window, code_window_started_at)
+       VALUES ($1, $2, $3, false, 0, 1, $4)
+       ON CONFLICT (email) DO UPDATE SET
+         code = EXCLUDED.code,
+         expires_at = EXCLUDED.expires_at,
+         is_verified = false,
+         attempts = 0,
+         updated_at = now(),
+         codes_in_window = CASE WHEN ${startsWindow} THEN 1 ELSE v.codes_in_window + 1 END,
+         code_window_started_at =
+           CASE WHEN ${startsWindow} THEN $4 ELSE v.code_window_started_at END
+       WHERE ${startsWindow} OR v.codes_in_window < $6
+       RETURNING email`,
+      [email, code, expiresAt, now, oneHourAgo, SECURITY.MAX_CODES_PER_EMAIL_PER_HOUR],
+    );
+
+    return saved.length > 0;
   }
 
   /**
