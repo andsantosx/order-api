@@ -58,7 +58,7 @@
     "tsyringe": "^4.10.0",
     "typeorm": "^0.3.28",
     "typescript": "^5.6.3",
-    "uuid": "^14.0.0",
+    "uuid": "11.1.1",
     "winston": "^3.19.0",
     "zod": "^4.3.6"
   },
@@ -95,10 +95,10 @@
   },
   "overrides": {
     "mercadopago": {
-      "uuid": "14.0.0"
+      "uuid": "11.1.1"
     },
     "typeorm": {
-      "uuid": "14.0.0"
+      "uuid": "11.1.1"
     }
   }
 }
