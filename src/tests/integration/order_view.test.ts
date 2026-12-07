@@ -35,7 +35,6 @@ const PERSONAL = {
 
 const ORDER_KEYS = [
   'cancelledAt',
-  'cardLastFour',
   'coupon',
   'couponCode',
   'createdAt',
@@ -43,7 +42,6 @@ const ORDER_KEYS = [
   'deliveredAt',
   'discountAmount',
   'id',
-  'installments',
   'items',
   'paymentId',
   'paymentMethod',

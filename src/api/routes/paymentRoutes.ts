@@ -8,6 +8,7 @@ import { optionalAuthMiddleware } from '../middlewares/optionalAuthMiddleware';
 import { authMiddleware } from '../middlewares/authMiddleware';
 import { adminMiddleware } from '../middlewares/adminMiddleware';
 import { auditMiddleware } from '../middlewares/auditMiddleware';
+import { requirePayer } from '../middlewares/requirePayer';
 
 const router = Router();
 const paymentController = container.resolve(PaymentController);
@@ -23,6 +24,7 @@ router.post(
   '/process',
   paymentLimiter,
   optionalAuthMiddleware,
+  requirePayer,
   validate(processPaymentSchema),
   paymentController.processPayment.bind(paymentController),
 );

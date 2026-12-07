@@ -117,39 +117,36 @@ export class PaymentMapper {
   }
 
   /**
-   * Normaliza a resposta para o frontend (CamelCase)
+   * Resposta para o frontend: lista fixa de campos, só os que o site usa.
+   * A resposta do Mercado Pago ecoa pagador e endereço, então nada é repassado em bloco.
    */
   public static toFrontendResponse(result: MercadoPagoPaymentResponse) {
     // Force conversion to a plain object because the SDK might return a class instance
     // that doesn't serialize properly over the wire.
-    const rawData = JSON.parse(JSON.stringify(result));
+    const raw = JSON.parse(JSON.stringify(result));
 
     // Robustly find point_of_interaction
-    const pi = rawData.point_of_interaction || rawData.pointOfInteraction || {};
-    const td_base = pi.transaction_data || pi.transactionData || {};
-    const details = rawData.transaction_details || rawData.transactionDetails || {};
-
-    // Universal mapping: merge specific transaction data with details and barcode
-    const td = {
-      ...details,
-      ...td_base,
-      barcode_content:
-        rawData.barcode?.content || details.barcode?.content || td_base.bar_code || td_base.barcode,
+    const interaction = raw.point_of_interaction || raw.pointOfInteraction || {};
+    const data = {
+      ...(raw.transaction_details || raw.transactionDetails),
+      ...(interaction.transaction_data || interaction.transactionData),
     };
 
     return {
-      id: rawData.id,
-      status: rawData.status,
-      statusDetail: rawData.status_detail || rawData.statusDetail,
-      dateOfExpiration: rawData.date_of_expiration || rawData.dateOfExpiration,
-      pointOfInteraction: {
-        transaction_data: td,
-      },
-      externalReference: rawData.external_reference || rawData.externalReference,
-      transactionAmount: rawData.transaction_amount || rawData.transactionAmount,
-      paymentMethodId: rawData.payment_method_id || rawData.paymentMethodId,
-      installments: rawData.installments,
-      raw: rawData,
+      id: raw.id,
+      status: raw.status,
+      statusDetail: raw.status_detail || raw.statusDetail,
+      paymentMethodId: raw.payment_method_id || raw.paymentMethodId,
+      dateOfExpiration: raw.date_of_expiration || raw.dateOfExpiration || data.expires_at,
+      qrCode: data.qr_code,
+      qrCodeBase64: data.qr_code_base64,
+      barcode:
+        data.digitable_line ||
+        raw.barcode?.content ||
+        data.barcode?.content ||
+        data.bar_code ||
+        (typeof data.barcode === 'string' ? data.barcode : undefined),
+      ticketUrl: data.external_resource_url || data.ticket_url,
     };
   }
 }

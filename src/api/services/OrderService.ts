@@ -108,7 +108,7 @@ export class OrderService {
 
     const [orders, total] = await query.getManyAndCount();
 
-    log.info('Pedidos listados', { count: orders.length, total, userId, isAdmin, page, search });
+    log.info('Pedidos listados', { count: orders.length, total, userId, isAdmin, page });
 
     return {
       data: orders,
@@ -515,7 +515,9 @@ export class OrderService {
 
     // Se o usuário já existe, vinculamos o pedido a ele sem dar erro.
     if (existingUser) {
-      log.info('Seamless Guest Checkout: vinculando pedido a usuário existente', { email });
+      log.info('Seamless Guest Checkout: vinculando pedido a usuário existente', {
+        userId: existingUser.id,
+      });
       return { user: existingUser };
     }
 

@@ -54,7 +54,7 @@ export class OrderHistoryService {
     } catch (error) {
       // Falha no histórico não deve derrubar o fluxo principal
       log.error('[OrderHistory] Failed to record status change', {
-        error,
+        error: error instanceof Error ? error.message : 'Unknown error',
         orderId: options.order.id,
       });
     }

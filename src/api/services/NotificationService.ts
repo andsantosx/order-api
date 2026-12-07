@@ -69,12 +69,9 @@ export class NotificationService {
           );
         }
       } catch (error) {
-        log.error(
-          `[NotificationService] Erro ao enviar e-mail de notificação para ${user.email}:`,
-          {
-            error: error instanceof Error ? error.message : 'Unknown error',
-          },
-        );
+        log.error(`[NotificationService] Erro ao enviar e-mail de notificação para ${user.id}:`, {
+          error: error instanceof Error ? error.message : 'Unknown error',
+        });
       }
     }
 
@@ -173,12 +170,9 @@ export class NotificationService {
               );
             }
           } catch (error) {
-            log.error(
-              `[NotificationService] Falha ao enviar broadcast por e-mail para ${u.email}:`,
-              {
-                error: error instanceof Error ? error.message : 'Unknown error',
-              },
-            );
+            log.error('[NotificationService] Falha ao enviar um e-mail do broadcast:', {
+              error: error instanceof Error ? error.message : 'Unknown error',
+            });
           }
         }),
       );

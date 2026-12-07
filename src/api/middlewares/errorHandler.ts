@@ -9,37 +9,6 @@ import { PaymentException } from '../exceptions/PaymentException';
 import { HTTP_STATUS } from '../../constants';
 
 /**
- * Sanitiza o body da requisição removendo campos sensíveis antes de logar
- * CRÍTICO: Nunca logar senhas, tokens ou dados sensíveis
- */
-function sanitizeBodyForLogging(body: unknown): unknown {
-  if (!body || typeof body !== 'object') return body;
-
-  const sensitiveFields = [
-    'password',
-    'token',
-    'secret',
-    'apiKey',
-    'accessToken',
-    'refreshToken',
-    'cardNumber',
-    'cvv',
-    'securityCode',
-    'cardCvv',
-  ];
-
-  const sanitized = { ...body } as Record<string, unknown>;
-
-  for (const field of sensitiveFields) {
-    if (field in sanitized) {
-      sanitized[field] = '[REDACTED]';
-    }
-  }
-
-  return sanitized;
-}
-
-/**
  * Classe customizada para erros da aplicação
  * Permite definir status code e mensagem de erro específicos
  */
@@ -92,9 +61,9 @@ export const errorHandler = (err: Error, req: Request, res: Response, _next: Nex
 
   // 2. PaymentException - Erros de pagamento (Mercado Pago)
   if (err instanceof PaymentException) {
+    // Sem a mensagem: ela pode vir do Mercado Pago repetindo dados do pagador
     log.warn('Erro de pagamento', {
       name: err.name,
-      message: err.message,
       statusCode: err.statusCode,
       code: err.code,
       path: req.path,
@@ -179,7 +148,8 @@ export const errorHandler = (err: Error, req: Request, res: Response, _next: Nex
     path: req.path,
     method: req.method,
     userId: req.user?.userId,
-    body: sanitizeBodyForLogging(req.body), // NUNCA logar senhas/tokens
+    // Só os nomes: os valores levam senha, token, CPF e endereço, inclusive aninhados
+    bodyFields: Object.keys(req.body ?? {}),
   });
 
   // Em produção, não expor detalhes do erro

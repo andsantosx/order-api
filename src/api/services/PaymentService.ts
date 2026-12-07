@@ -119,10 +119,11 @@ export class PaymentService {
 
       const idempotencyKey = `order_${order.id}_${Date.now()}`;
 
+      // O corpo leva CPF, e-mail, endereço e token do cartão: nunca vai para o log
       log.info('[PaymentService] Sending to Mercado Pago', {
         orderId: order.id,
         method: mpBody.payment_method_id,
-        payload: JSON.stringify(mpBody, null, 2),
+        amount: mpBody.transaction_amount,
       });
 
       const response = await paymentClient.create({
@@ -134,6 +135,7 @@ export class PaymentService {
 
       log.info('[PaymentService] MP response received', {
         orderId: order.id,
+        paymentId: result.id,
         status: result.status,
         statusDetail: result.status_detail,
       });
@@ -392,7 +394,7 @@ export class PaymentService {
       } catch (error: unknown) {
         log.error('[Webhook] Error processing notification', {
           error: error instanceof Error ? error.message : 'Unknown error',
-          payload,
+          paymentId: data.id,
         });
       }
     }
@@ -410,16 +412,13 @@ export class PaymentService {
     const statusCode = err.statusCode ?? err.status ?? 500;
     const message = err.message ?? 'Erro inesperado no checkout';
 
-    const details =
-      ((error as Record<string, unknown>).api_response as Record<string, unknown>)?.body ||
-      (error as Record<string, unknown>).cause ||
-      {};
+    // Mensagem e descrições do MP podem repetir dados do pagador; os códigos bastam
+    const { cause } = error as { cause?: unknown };
 
     log.error('[PaymentService] Payment failure', {
       orderId,
       statusCode,
-      message,
-      details: JSON.stringify(details, null, 2),
+      errorCodes: Array.isArray(cause) ? cause.map((item) => item?.code) : [],
     });
 
     if (err.status_detail) {

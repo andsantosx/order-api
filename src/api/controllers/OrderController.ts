@@ -45,7 +45,10 @@ export class OrderController {
       );
       return res.json(result);
     } catch (error) {
-      log.error('Erro ao buscar pedidos', { error });
+      // O erro do banco carrega os parâmetros, e a busca pode ser um e-mail ou CPF
+      log.error('Erro ao buscar pedidos', {
+        error: error instanceof Error ? error.message : 'Unknown error',
+      });
       throw error;
     }
   }

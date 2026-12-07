@@ -28,8 +28,6 @@ export class OrderViewMapper {
       coupon: coupon && { code: coupon.code, discountPercentage: coupon.discountPercentage },
       paymentId: order.toJSON().paymentId, // já mascarado
       paymentMethod: order.paymentMethod,
-      installments: order.installments,
-      cardLastFour: order.cardLastFour,
       trackingCode: order.trackingCode,
       trackingUrl: order.trackingUrl,
       items: (order.items ?? []).map(({ id, quantity, size, unitPrice, totalPrice, product }) => ({
