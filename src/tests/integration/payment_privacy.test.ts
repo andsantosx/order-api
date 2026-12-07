@@ -4,11 +4,12 @@ jest.mock('../../data-source', () => ({
 }));
 
 const mockCreate = jest.fn();
+const mockGet = jest.fn();
 jest.mock('mercadopago', () => ({
   MercadoPagoConfig: class {},
   Payment: class {
     create = (args: unknown) => mockCreate(args);
-    get = jest.fn();
+    get = (args: unknown) => mockGet(args);
   },
   PaymentRefund: class {
     create = jest.fn();
@@ -38,6 +39,24 @@ const PAYER = {
 };
 const CARD_TOKEN = 'token-de-cartao-sigiloso';
 const STREET = 'Rua do Pagamento Reservado';
+// Endereço digitado por quem paga, no formato que o site envia
+const TYPED = {
+  zipCode: '20040002',
+  streetName: 'Avenida Digitada',
+  streetNumber: '55',
+  neighborhood: 'Centro Digitado',
+  cityName: 'Niterói',
+  stateId: 'RJ',
+  federalUnit: 'RJ',
+};
+const TYPED_IN_MP = {
+  zip_code: '20040002',
+  street_name: 'Avenida Digitada',
+  street_number: '55',
+  neighborhood: 'Centro Digitado',
+  city: 'Niterói',
+  federal_unit: 'RJ',
+};
 
 const PIX_RESULT = {
   id: 987,
@@ -66,19 +85,23 @@ describe('POST /api/payments/process: dados pessoais', () => {
 
   const repo = <T extends object>(entity: new () => T) => TestDataSource.getRepository(entity);
 
-  const newOrder = async () => {
-    const owner = await repo(User).save({
+  const newUser = (data: Partial<User> = {}) =>
+    repo(User).save({
       name: 'Dona da Conta',
       email: `pagamento${++seq}@example.com`,
       passwordHash: 'hash-ficticio',
+      ...data,
     });
+
+  const newOrder = async (statusId = 1) => {
+    const owner = await newUser();
     const order = await repo(Order).save({
       user: owner,
       guestEmail: owner.email,
       totalAmount: 19900,
       currency: 'BRL',
       idempotencyKey: uuid(),
-      statusId: 1,
+      statusId,
     });
     await repo(OrderItem).save({
       order,
@@ -106,7 +129,10 @@ describe('POST /api/payments/process: dados pessoais', () => {
       .set('X-Forwarded-For', `203.0.113.${++ip}`)
       .send(body);
     if (!viewer) return req;
-    const token = jwt.sign({ userId: viewer.id, email: viewer.email }, env.JWT_SECRET);
+    const token = jwt.sign(
+      { userId: viewer.id, email: viewer.email, isAdmin: viewer.isAdmin },
+      env.JWT_SECRET,
+    );
     return req.set('Authorization', `Bearer ${token}`);
   };
 
@@ -126,15 +152,17 @@ describe('POST /api/payments/process: dados pessoais', () => {
 
   beforeEach(() => {
     mockCreate.mockReset().mockResolvedValue(PIX_RESULT);
+    mockGet.mockReset();
     logs = (['info', 'warn', 'error', 'debug'] as const).map((level) => jest.spyOn(log, level));
   });
 
   afterEach(() => jest.restoreAllMocks());
 
-  it.each(['dono logado', 'convidado'])(
-    '%s com payer: mesmo envio ao Mercado Pago',
+  it.each(['dono logado', 'admin'])(
+    '%s: envio ao Mercado Pago com o endereço do pedido, como antes',
     async (who) => {
       const { order, owner } = await newOrder();
+      const viewer = who === 'admin' ? await newUser({ isAdmin: true }) : owner;
 
       const res = await pay(
         {
@@ -142,9 +170,9 @@ describe('POST /api/payments/process: dados pessoais', () => {
           paymentMethodId: 'visa',
           token: CARD_TOKEN,
           installments: 2,
-          payer: PAYER,
+          payer: { ...PAYER, address: TYPED },
         },
-        who === 'dono logado' ? owner : undefined,
+        viewer,
       );
 
       expect(res.status).toBe(201);
@@ -216,6 +244,138 @@ describe('POST /api/payments/process: dados pessoais', () => {
     expectNothingPersonalInLogs();
   });
 
+  describe('quem não é o dono', () => {
+    const sentBody = () => mockCreate.mock.calls[0][0].body;
+
+    const expectNothingFromOrderAddress = () => {
+      const sent = JSON.stringify(sentBody());
+      for (const value of [STREET, '01310100', 'Bairro', 'Cidade']) {
+        expect(sent).not.toContain(value);
+      }
+    };
+
+    it.each(['sem login', 'logado como outra pessoa'])(
+      '%s, boleto: o Mercado Pago recebe o endereço digitado e nada do pedido',
+      async (who) => {
+        const { order, owner } = await newOrder();
+        const viewer = who === 'sem login' ? undefined : await newUser();
+
+        const res = await pay(
+          {
+            orderId: order.id,
+            paymentMethodId: 'bolbradesco',
+            payer: { ...PAYER, address: TYPED },
+          },
+          viewer,
+        );
+
+        expect(res.status).toBe(201);
+        expect(sentBody().payer).toEqual({
+          email: PAYER.email,
+          first_name: PAYER.firstName,
+          last_name: PAYER.lastName,
+          identification: PAYER.identification,
+          address: TYPED_IN_MP,
+        });
+        expect(sentBody().additional_info.payer).toEqual({
+          first_name: PAYER.firstName,
+          last_name: PAYER.lastName,
+          registration_date: owner.createdAt.toISOString(),
+          address: {
+            zip_code: TYPED_IN_MP.zip_code,
+            street_name: TYPED_IN_MP.street_name,
+            street_number: TYPED_IN_MP.street_number,
+          },
+        });
+        expectNothingFromOrderAddress();
+      },
+    );
+
+    it.each([
+      ['bolbradesco', 'sem endereço', undefined],
+      ['bolbradesco', 'sem bairro', { ...TYPED, neighborhood: ' ' }],
+      ['bolbradesco', 'com CEP curto', { ...TYPED, zipCode: '2004' }],
+      ['bolbradesco', 'sem UF', { ...TYPED, stateId: '', federalUnit: '' }],
+      ['bolbradesco', 'com endereço em formato inválido', 'Rua solta'],
+      ['pec', 'sem endereço', undefined],
+    ])('%s %s: 400 PAYER_ADDRESS_REQUIRED', async (paymentMethodId, _case, address) => {
+      const { order } = await newOrder();
+
+      const res = await pay({
+        orderId: order.id,
+        paymentMethodId,
+        payer: { ...PAYER, address },
+      });
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({
+        status: 'error',
+        message: 'Informe o endereço completo do pagador para gerar o boleto.',
+        code: 'PAYER_ADDRESS_REQUIRED',
+      });
+      expect(mockCreate).not.toHaveBeenCalled();
+      await expect(repo(Order).findOneByOrFail({ id: order.id })).resolves.toMatchObject({
+        statusId: 1,
+      });
+    });
+
+    it.each([
+      ['pix', undefined],
+      ['visa', undefined],
+      ['pix', { ...TYPED, neighborhood: '' }],
+    ])('%s sem endereço completo: paga sem endereço no envio', async (paymentMethodId, address) => {
+      const { order } = await newOrder();
+
+      const res = await pay({
+        orderId: order.id,
+        paymentMethodId,
+        token: CARD_TOKEN,
+        payer: { ...PAYER, address },
+      });
+
+      expect(res.status).toBe(201);
+      expect(sentBody().payer.address).toBeUndefined();
+      expect(sentBody().additional_info.payer.address).toBeUndefined();
+      expectNothingFromOrderAddress();
+    });
+  });
+
+  describe('status do pedido', () => {
+    it.each([
+      ['pago', 3],
+      ['enviado', 4],
+      ['entregue', 5],
+      ['cancelado', 6],
+      ['reembolsado', 7],
+      ['aguardando envio', 8],
+    ])('pedido %s: 409 ORDER_NOT_PAYABLE sem chamar o Mercado Pago', async (_label, statusId) => {
+      const { order, owner } = await newOrder(statusId);
+
+      for (const viewer of [owner, undefined]) {
+        const res = await pay({ orderId: order.id, paymentMethodId: 'pix', payer: PAYER }, viewer);
+
+        expect(res.status).toBe(409);
+        expect(res.body).toEqual({
+          status: 'error',
+          message: 'Este pedido não pode mais ser pago.',
+          code: 'ORDER_NOT_PAYABLE',
+        });
+      }
+      expect(mockCreate).not.toHaveBeenCalled();
+      await expect(repo(Order).findOneByOrFail({ id: order.id })).resolves.toMatchObject({
+        statusId,
+      });
+    });
+
+    it('pedido em processamento ainda pode ser pago', async () => {
+      const { order } = await newOrder(2);
+
+      const res = await pay({ orderId: order.id, paymentMethodId: 'pix', payer: PAYER });
+
+      expect(res.status).toBe(201);
+    });
+  });
+
   it('Pix: devolve só os campos da lista, sem raw, payer ou additional_info', async () => {
     const { order } = await newOrder();
 
@@ -246,7 +406,11 @@ describe('POST /api/payments/process: dados pessoais', () => {
     });
     const { order } = await newOrder();
 
-    const res = await pay({ orderId: order.id, paymentMethodId: 'bolbradesco', payer: PAYER });
+    const res = await pay({
+      orderId: order.id,
+      paymentMethodId: 'bolbradesco',
+      payer: { ...PAYER, address: TYPED },
+    });
 
     expect(res.body).toEqual({
       id: 988,
@@ -272,6 +436,39 @@ describe('POST /api/payments/process: dados pessoais', () => {
       orderId: order.id,
       statusCode: 400,
       errorCodes: [2067],
+    });
+    expectNothingPersonalInLogs();
+  });
+
+  it('falha que não vem do Mercado Pago registra o nome e a mensagem, sem dados do pagador', async () => {
+    mockCreate.mockRejectedValue(
+      new TypeError(`socket hang up ${PAYER.email} ${PAYER.identification.number}`),
+    );
+    const { order } = await newOrder();
+
+    await pay({ orderId: order.id, paymentMethodId: 'pix', payer: PAYER });
+
+    expect(logs[2]).toHaveBeenCalledWith('[PaymentService] Payment failure', {
+      orderId: order.id,
+      statusCode: 500,
+      errorCodes: [],
+      errorName: 'TypeError',
+      errorMessage: 'socket hang up [oculto] [oculto]',
+    });
+    expectNothingPersonalInLogs();
+  });
+
+  it('falha no webhook registra só o erro e o id do pagamento', async () => {
+    mockGet.mockRejectedValue(new Error('timeout'));
+
+    const res = await request(app)
+      .post('/api/payments/webhook')
+      .send({ type: 'payment', data: { id: '987' }, payer: PAYER });
+
+    expect(res.status).toBe(200);
+    expect(logs[2]).toHaveBeenCalledWith('[Webhook] Error processing notification', {
+      error: 'timeout',
+      paymentId: '987',
     });
     expectNothingPersonalInLogs();
   });

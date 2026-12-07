@@ -24,6 +24,13 @@ import { domainEvents } from '../domain/events/DomainEvents';
 import { trackBackgroundTask } from '../../utils/backgroundTasks';
 import { OrderHistoryService } from './OrderHistoryService';
 import { injectable, container } from 'tsyringe';
+import { JwtPayload } from '../../types';
+
+/** Boleto e lotérica: o Mercado Pago pede o endereço do pagador */
+const BOLETO_METHODS = /^(bol|pec)|ticket/;
+
+/** E-mail e números longos (CPF, telefone, CEP) que uma mensagem de erro possa repetir */
+const PERSONAL_DATA = /\S+@\S+|\d[\d.-]{6,}\d/g;
 
 const paymentClient = new Payment(client);
 const refundClient = new PaymentRefund(client);
@@ -90,13 +97,13 @@ export class PaymentService {
    * Processa o pagamento via Mercado Pago (Checkout Transparente).
    *
    * Fluxo:
-   * 1. Valida e busca o pedido
+   * 1. Busca o pedido e confere se ainda pode ser pago
    * 2. Constrói o payload para o MP
    * 3. Envia o pagamento
    * 4. Sincroniza o status do pedido
    * 5. Retorna resposta normalizada para o frontend
    */
-  public async processPayment(data: PaymentRequestData): Promise<unknown> {
+  public async processPayment(data: PaymentRequestData, viewer?: JwtPayload): Promise<unknown> {
     const orderId = data.orderId || data.externalReference || data.metadata?.orderId;
 
     if (!orderId) {
@@ -108,7 +115,27 @@ export class PaymentService {
     try {
       const order = await this.orderService.getOne(orderId as string, undefined, true);
 
-      const mpBody = PaymentMapper.toMercadoPago(order, data);
+      if (!order.isPayable()) {
+        throw new AppError(
+          'Este pedido não pode mais ser pago.',
+          HTTP_STATUS.CONFLICT,
+          true,
+          'ORDER_NOT_PAYABLE',
+        );
+      }
+
+      // O endereço do pedido não vai no pagamento de quem não é o dono nem admin
+      const isOwner = this.orderService.canSeeEverything(order, viewer?.userId, viewer?.isAdmin);
+      const mpBody = PaymentMapper.toMercadoPago(order, data, isOwner);
+
+      if (BOLETO_METHODS.test(mpBody.payment_method_id) && !mpBody.payer.address) {
+        throw new AppError(
+          'Informe o endereço completo do pagador para gerar o boleto.',
+          HTTP_STATUS.BAD_REQUEST,
+          true,
+          'PAYER_ADDRESS_REQUIRED',
+        );
+      }
 
       // Validação crítica para Boletos: CPF é obrigatório pela API do MP
       if (mpBody.payment_method_id.includes('ticket') && !mpBody.payer?.identification?.number) {
@@ -419,6 +446,11 @@ export class PaymentService {
       orderId,
       statusCode,
       errorCodes: Array.isArray(cause) ? cause.map((item) => item?.code) : [],
+      // O Mercado Pago rejeita com objeto simples; Error é falha de rede, lib ou código
+      ...(error instanceof Error && {
+        errorName: error.name,
+        errorMessage: error.message.replace(PERSONAL_DATA, '[oculto]'),
+      }),
     });
 
     if (err.status_detail) {

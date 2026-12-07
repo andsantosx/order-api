@@ -13,7 +13,8 @@ export const requestLogger = (req: Request, res: Response, next: NextFunction) =
     const { method, originalUrl, ip } = req;
     const { statusCode } = res;
 
-    log.http(method, originalUrl, statusCode, duration, {
+    // Sem a query: a busca leva e-mail e CPF
+    log.http(method, originalUrl.split('?')[0], statusCode, duration, {
       ip,
       userAgent: req.get('user-agent'),
       userId: req.user?.userId,

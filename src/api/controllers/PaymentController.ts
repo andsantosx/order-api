@@ -24,7 +24,7 @@ export class PaymentController {
         userId: req.user?.userId,
       });
 
-      const result = await this.paymentService.processPayment(req.body);
+      const result = await this.paymentService.processPayment(req.body, req.user);
 
       return res.status(HTTP_STATUS.CREATED).json(result);
     } catch (error) {

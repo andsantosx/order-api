@@ -110,7 +110,8 @@ export const errorHandler = (err: Error, req: Request, res: Response, _next: Nex
     // Duplicate key violation (PostgreSQL)
     if (dbError.code === '23505') {
       log.warn('Violação de chave única no banco de dados', {
-        detail: dbError.detail,
+        // O `detail` repete o valor (CPF, e-mail); o nome da restrição basta
+        constraint: dbError.constraint,
         path: req.path,
       });
 
@@ -123,7 +124,8 @@ export const errorHandler = (err: Error, req: Request, res: Response, _next: Nex
     // Foreign key violation
     if (dbError.code === '23503') {
       log.warn('Violação de chave estrangeira no banco de dados', {
-        detail: dbError.detail,
+        // O `detail` repete o valor (CPF, e-mail); o nome da restrição basta
+        constraint: dbError.constraint,
         path: req.path,
       });
 

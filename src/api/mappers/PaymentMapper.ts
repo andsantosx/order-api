@@ -1,4 +1,5 @@
 import { Order } from '../entities/Order';
+import { ShippingAddress } from '../entities/ShippingAddress';
 import {
   PaymentRequestBody,
   PaymentRequestData,
@@ -12,8 +13,15 @@ export class PaymentMapper {
   /**
    * Converte um Pedido e dados do Pagamento para o corpo da requisição do Mercado Pago
    * Foca em enviar o máximo de detalhes possível para atingir score de segurança 100/100
+   *
+   * `useOrderAddress` é verdadeiro só para o dono do pedido e o admin. Para os demais vale
+   * apenas o endereço digitado, completo; sem ele o envio segue sem endereço.
    */
-  public static toMercadoPago(order: Order, data: PaymentRequestData): PaymentRequestBody {
+  public static toMercadoPago(
+    order: Order,
+    data: PaymentRequestData,
+    useOrderAddress: boolean,
+  ): PaymentRequestBody {
     const amount = Number(order.totalAmount) / MONEY.CENTS_PER_REAL;
 
     // Mapeamento detalhado do Payer (Anti-fraude 100/100)
@@ -24,7 +32,9 @@ export class PaymentMapper {
       lastName: (payerName.split(' ').slice(1).join(' ') || 'Final').trim(),
     }) as PayerData;
 
-    const shipping = order.shippingAddress?.[0];
+    const address = useOrderAddress
+      ? this.fromOrderAddress(order.shippingAddress?.[0])
+      : this.fromTypedAddress(data.payer?.address);
 
     const mpBody: PaymentRequestBody = {
       transaction_amount: amount,
@@ -42,25 +52,7 @@ export class PaymentMapper {
           type: payer.identification?.type || 'CPF',
           number: payer.identification?.number?.replace(/\D/g, '') || '',
         },
-        address: {
-          zip_code:
-            payer.address?.zipCode?.replace(/\D/g, '') ||
-            shipping?.zipCode?.replace(/\D/g, '') ||
-            '00000000',
-          street_name: payer.address?.streetName || shipping?.street || 'Rua não informada',
-          street_number: (payer.address?.streetNumber || shipping?.number || '0').toString(),
-          neighborhood: payer.address?.neighborhood || shipping?.neighborhood || 'Centro',
-          city: payer.address?.cityName || shipping?.city || 'Cidade não informada',
-          federal_unit: (
-            payer.address?.federalUnit ||
-            payer.address?.stateId ||
-            shipping?.state ||
-            'SP'
-          )
-            .toString()
-            .substring(0, 2)
-            .toUpperCase(),
-        },
+        address,
       },
 
       additional_info: {
@@ -75,13 +67,10 @@ export class PaymentMapper {
                 number: payer.phone.number || '',
               }
             : undefined,
-          address: {
-            zip_code:
-              payer.address?.zipCode?.replace(/\D/g, '') ||
-              shipping?.zipCode?.replace(/\D/g, '') ||
-              '00000000',
-            street_name: payer.address?.streetName || shipping?.street || 'Rua não informada',
-            street_number: (payer.address?.streetNumber || shipping?.number || '0').toString(),
+          address: address && {
+            zip_code: address.zip_code,
+            street_name: address.street_name,
+            street_number: address.street_number,
           },
         },
       },
@@ -100,6 +89,35 @@ export class PaymentMapper {
     };
 
     return mpBody;
+  }
+
+  private static fromOrderAddress(shipping?: ShippingAddress) {
+    return {
+      zip_code: shipping?.zipCode?.replace(/\D/g, '') || '00000000',
+      street_name: shipping?.street || 'Rua não informada',
+      street_number: (shipping?.number || '0').toString(),
+      neighborhood: shipping?.neighborhood || 'Centro',
+      city: shipping?.city || 'Cidade não informada',
+      federal_unit: (shipping?.state || 'SP').substring(0, 2).toUpperCase(),
+    };
+  }
+
+  /** Endereço digitado por quem paga, ou nada se faltar algum campo */
+  private static fromTypedAddress(typed?: PayerData['address']) {
+    const address = {
+      zip_code: typed?.zipCode?.replace(/\D/g, '') ?? '',
+      street_name: typed?.streetName?.trim() ?? '',
+      street_number: String(typed?.streetNumber ?? '').trim(),
+      neighborhood: typed?.neighborhood?.trim() ?? '',
+      city: typed?.cityName?.trim() ?? '',
+      federal_unit: (typed?.federalUnit || typed?.stateId || '').trim().toUpperCase(),
+    };
+    const isComplete =
+      Object.values(address).every(Boolean) &&
+      address.zip_code.length === 8 &&
+      address.federal_unit.length === 2;
+
+    return isComplete ? address : undefined;
   }
 
   /**

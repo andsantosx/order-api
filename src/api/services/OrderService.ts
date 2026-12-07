@@ -153,7 +153,8 @@ export class OrderService {
     return 'restricted' in order ? OrderViewMapper.toRestrictedHistory(history) : history;
   }
 
-  private canSeeEverything(order: Order, userId?: string, isAdmin: boolean = false): boolean {
+  /** Dono do pedido ou admin */
+  canSeeEverything(order: Order, userId?: string, isAdmin: boolean = false): boolean {
     return isAdmin || (!!userId && order.user?.id === userId);
   }
 

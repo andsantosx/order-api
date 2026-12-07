@@ -62,6 +62,12 @@ export const VALID_TRANSITIONS: Record<number, number[]> = {
   [OrderStatus.REFUNDED]: [], // Terminal
 };
 
+/**
+ * Status em que o pedido aceita pagamento ou nova tentativa. A recusa do pagamento
+ * mantém ou devolve o pedido para PENDING.
+ */
+export const PAYABLE_STATUSES: readonly number[] = [OrderStatus.PENDING, OrderStatus.PROCESSING];
+
 @Entity('orders')
 export class Order {
   @PrimaryGeneratedColumn('uuid')
@@ -190,6 +196,10 @@ export class Order {
    */
   canTransitionTo(newStatusId: number): boolean {
     return VALID_TRANSITIONS[this.statusId]?.includes(newStatusId) ?? false;
+  }
+
+  isPayable(): boolean {
+    return PAYABLE_STATUSES.includes(this.statusId);
   }
 
   /**
