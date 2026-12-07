@@ -20,6 +20,7 @@ import { ProductSize } from '../entities/ProductSize';
 import { ORDER, MONEY, SECURITY, ERROR_MESSAGES, HTTP_STATUS } from '../../constants';
 import { domainEvents } from '../domain/events/DomainEvents';
 import { trackBackgroundTask } from '../../utils/backgroundTasks';
+import { OrderViewMapper } from '../mappers/OrderViewMapper';
 import { OrderHistoryService } from './OrderHistoryService';
 import { OrderDomainEvent, ChangedByRole } from '../../types/domain-enums';
 import { ShippingAddressData, OrderItemInput } from '../../types';
@@ -122,6 +123,41 @@ export class OrderService {
    * Busca um pedido específico
    */
   async getOne(id: string, userId?: string, isAdmin: boolean = false) {
+    const order = await this.findWithDetails(id);
+
+    if (userId && !isAdmin && order.user?.id !== userId) {
+      throw new AppError(ERROR_MESSAGES.ORDER_UNAUTHORIZED, HTTP_STATUS.FORBIDDEN);
+    }
+    return order;
+  }
+
+  /**
+   * Pedido como a rota pública o entrega: completo para o dono e o admin, restrito para
+   * quem não fez login. Logado como outra pessoa, só alcança pedido sem conta.
+   */
+  async getForViewer(id: string, userId?: string, isAdmin: boolean = false) {
+    const order = await this.findWithDetails(id);
+    if (this.canSeeEverything(order, userId, isAdmin)) return order;
+
+    if (userId && order.user) {
+      throw new AppError(ERROR_MESSAGES.ORDER_UNAUTHORIZED, HTTP_STATUS.FORBIDDEN);
+    }
+    return OrderViewMapper.toRestricted(order);
+  }
+
+  /** Histórico de status, com a mesma regra de acesso de getForViewer */
+  async getHistoryForViewer(id: string, userId?: string, isAdmin: boolean = false) {
+    const order = await this.getForViewer(id, userId, isAdmin);
+    const history = await OrderHistoryService.getByOrderId(id);
+
+    return 'restricted' in order ? OrderViewMapper.toRestrictedHistory(history) : history;
+  }
+
+  private canSeeEverything(order: Order, userId?: string, isAdmin: boolean = false): boolean {
+    return isAdmin || (!!userId && order.user?.id === userId);
+  }
+
+  private async findWithDetails(id: string): Promise<Order> {
     const order = await this.orderRepository.findOne({
       where: { id },
       relations: [
@@ -138,10 +174,6 @@ export class OrderService {
 
     if (!order) {
       throw new AppError(ERROR_MESSAGES.ORDER_NOT_FOUND, HTTP_STATUS.NOT_FOUND);
-    }
-
-    if (userId && !isAdmin && order.user?.id !== userId) {
-      throw new AppError(ERROR_MESSAGES.ORDER_UNAUTHORIZED, HTTP_STATUS.FORBIDDEN);
     }
 
     log.info('Pedido consultado', { orderId: id });
@@ -301,7 +333,11 @@ export class OrderService {
         await this.orderRepository.update(existingOrder.id, { paymentMethod });
       }
       const order = await this.getOne(existingOrder.id);
-      return { order, isNewUser: false };
+      // Sem login, o pedido encontrado pode ser de outra pessoa que usa o mesmo e-mail
+      return {
+        order: this.canSeeEverything(order, userId) ? order : OrderViewMapper.toRestricted(order),
+        isNewUser: false,
+      };
     }
 
     const order = await this.createOrderTransaction(
@@ -362,7 +398,14 @@ export class OrderService {
     }
 
     const finalOrder = await this.getOne(order.id);
-    return { order: finalOrder, isNewUser, user: isNewUser ? user : undefined };
+    // Sem login, o e-mail digitado não prova ser o dono da conta: só a conta recém-criada
+    // por este pedido recebe os dados completos
+    const ownsOrder = isNewUser || this.canSeeEverything(finalOrder, userId);
+    return {
+      order: ownsOrder ? finalOrder : OrderViewMapper.toRestricted(finalOrder),
+      isNewUser,
+      user: isNewUser ? user : undefined,
+    };
   }
 
   private validateOrderInput(

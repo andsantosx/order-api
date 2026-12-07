@@ -2,7 +2,6 @@ import { Request, Response, NextFunction } from 'express';
 import { OrderService } from '../services/OrderService';
 import { OrderStatus } from '../entities/Order';
 import { PaymentService } from '../services/PaymentService';
-import { OrderHistoryService } from '../services/OrderHistoryService';
 import { log } from '../../config/logger';
 import { HTTP_STATUS, ERROR_MESSAGES, SECURITY } from '../../constants';
 import { AppError } from '../middlewares/errorHandler';
@@ -53,20 +52,20 @@ export class OrderController {
 
   /**
    * GET /orders/:id
-   * Busca um pedido específico pelo ID.
+   * Busca um pedido específico pelo ID. Sem login, devolve a visão restrita.
    */
   async getOne(req: Request, res: Response, _next: NextFunction) {
     const id = String(req.params.id);
     const userId = req.user?.userId;
     const isAdmin = req.user?.isAdmin || false;
-    const order = await this.orderService.getOne(id, userId, isAdmin);
+    const order = await this.orderService.getForViewer(id, userId, isAdmin);
     res.json(order);
   }
 
   /**
    * GET /orders/:id/history
    * Retorna o histórico completo de mudanças de status de um pedido.
-   * Usuário só vê o histórico de seus próprios pedidos; admin vê qualquer um.
+   * Dono e admin veem tudo; sem login, só as transições (ver getForViewer).
    */
   async getStatusHistory(req: Request, res: Response, next: NextFunction) {
     try {
@@ -74,10 +73,7 @@ export class OrderController {
       const userId = req.user?.userId;
       const isAdmin = req.user?.isAdmin || false;
 
-      // Verificar acesso ao pedido antes de retornar histórico
-      await this.orderService.getOne(id, userId, isAdmin);
-
-      const history = await OrderHistoryService.getByOrderId(id);
+      const history = await this.orderService.getHistoryForViewer(id, userId, isAdmin);
       return res.json(history);
     } catch (error) {
       next(error);
