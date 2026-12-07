@@ -15,11 +15,12 @@ export class CheckoutAbandonmentJob {
 
   /**
    * Executa a busca e notificação de checkouts abandonados (pedidos PENDING ou PROCESSING).
+   * Retorna false se a rotina falhou como um todo (falhas por item só são logadas).
    */
-  public static async checkAbandonments(): Promise<void> {
+  public static async checkAbandonments(): Promise<boolean> {
     if (this.isRunning) {
       log.debug('[CheckoutAbandonmentJob] Já existe uma execução em curso. Pulando...');
-      return;
+      return true;
     }
 
     this.isRunning = true;
@@ -61,7 +62,7 @@ export class CheckoutAbandonmentJob {
 
       if (pendingOrders.length === 0) {
         log.info('[CheckoutAbandonmentJob] Nenhum pedido pendente elegível encontrado.');
-        return;
+        return true;
       }
 
       log.info(
@@ -126,10 +127,13 @@ export class CheckoutAbandonmentJob {
       log.info(
         `[CheckoutAbandonmentJob] Finalizado. ${count} usuários foram notificados por checkout pendente.`,
       );
+
+      return true;
     } catch (error: unknown) {
       log.error('[CheckoutAbandonmentJob] Erro inesperado na rotina de abandono de checkout:', {
         error: error instanceof Error ? error.message : 'Unknown error',
       });
+      return false;
     } finally {
       this.isRunning = false;
     }

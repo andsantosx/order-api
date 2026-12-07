@@ -16,11 +16,12 @@ export class CartAbandonmentJob {
 
   /**
    * Executa a busca e notificação de carrinhos abandonados.
+   * Retorna false se a rotina falhou como um todo (falhas por item só são logadas).
    */
-  public static async checkAbandonments(): Promise<void> {
+  public static async checkAbandonments(): Promise<boolean> {
     if (this.isRunning) {
       log.debug('[CartAbandonmentJob] Já existe uma execução em curso. Pulando...');
-      return;
+      return true;
     }
 
     this.isRunning = true;
@@ -50,7 +51,7 @@ export class CartAbandonmentJob {
 
       if (recentCartItems.length === 0) {
         log.info('[CartAbandonmentJob] Nenhum item de carrinho elegível encontrado.');
-        return;
+        return true;
       }
 
       // Filtra usuários únicos
@@ -135,10 +136,13 @@ export class CartAbandonmentJob {
       log.info(
         `[CartAbandonmentJob] Finalizado. ${count} usuários foram notificados por carrinho abandonado.`,
       );
+
+      return true;
     } catch (error: unknown) {
       log.error('[CartAbandonmentJob] Erro inesperado na rotina de abandono de carrinho:', {
         error: error instanceof Error ? error.message : 'Unknown error',
       });
+      return false;
     } finally {
       this.isRunning = false;
     }

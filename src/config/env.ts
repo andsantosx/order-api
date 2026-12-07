@@ -27,6 +27,9 @@ const envSchema = z.object({
     .transform(Number)
     .optional(),
 
+  // Segredo dos jobs disparados por HTTP (sem ele o endpoint interno responde 503)
+  CRON_SECRET: z.string().min(32, 'CRON_SECRET deve ter pelo menos 32 caracteres').optional(),
+
   // Autenticação e Segurança
   JWT_SECRET: z.string().min(32, 'JWT_SECRET deve ter pelo menos 32 caracteres'),
 
