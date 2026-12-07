@@ -7,6 +7,7 @@ import { log } from '../../config/logger';
 import { injectable, container } from 'tsyringe';
 import { AppError } from '../middlewares/errorHandler';
 import { HTTP_STATUS } from '../../constants';
+import { trackBackgroundTask } from '../../utils/backgroundTasks';
 
 @injectable()
 export class NotificationService {
@@ -125,7 +126,7 @@ export class NotificationService {
     // Enviar emails se solicitado
     if (sendEmail) {
       // Dispara o envio em segundo plano sem travar a thread HTTP/Express
-      this.sendBroadcastEmailsInBackground(users, type, title, content, link);
+      trackBackgroundTask(this.sendBroadcastEmailsInBackground(users, type, title, content, link));
     }
 
     log.info(`[NotificationService] Transmissão finalizada para ${users.length} usuários.`);

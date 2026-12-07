@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { AuditService } from '../services/AuditService';
 import { log } from '../../config/logger';
+import { trackBackgroundTask } from '../../utils/backgroundTasks';
 
 /**
  * Middleware de Auditoria Admin
@@ -19,17 +20,19 @@ export const auditMiddleware = (actionName?: string) => {
         const { user } = req;
         const finalAction = actionName || `ADMIN_ACTION_${req.method}_${req.path}`;
 
-        AuditService.log({
-          adminId: user.userId,
-          adminEmail: user.email,
-          action: finalAction,
-          method: req.method,
-          path: req.path,
-          resourceId: req.params.id as string | undefined,
-          payload: req.body as Record<string, unknown>,
-          ip: req.ip || 'unknown',
-          userAgent: req.get('user-agent') || 'unknown',
-        }).catch((err: unknown) => log.error('[AuditMiddleware] Failed to log', { err }));
+        trackBackgroundTask(
+          AuditService.log({
+            adminId: user.userId,
+            adminEmail: user.email,
+            action: finalAction,
+            method: req.method,
+            path: req.path,
+            resourceId: req.params.id as string | undefined,
+            payload: req.body as Record<string, unknown>,
+            ip: req.ip || 'unknown',
+            userAgent: req.get('user-agent') || 'unknown',
+          }).catch((err: unknown) => log.error('[AuditMiddleware] Failed to log', { err })),
+        );
       }
     });
 

@@ -39,6 +39,7 @@ export default [
         AbortSignal: "readonly",
         AbortController: "readonly",
         setTimeout: "readonly",
+        setImmediate: "readonly",
         clearTimeout: "readonly",
         URLSearchParams: "readonly",
       },

@@ -21,6 +21,7 @@ import { AppDataSource } from '../../data-source';
 import { client } from '../../config/mercadopago';
 import { Payment, PaymentRefund } from 'mercadopago';
 import { domainEvents } from '../domain/events/DomainEvents';
+import { trackBackgroundTask } from '../../utils/backgroundTasks';
 import { OrderHistoryService } from './OrderHistoryService';
 import { injectable, container } from 'tsyringe';
 
@@ -192,12 +193,14 @@ export class PaymentService {
       STATUS_DETAIL_MESSAGES[result.status_detail as MercadoPagoStatusDetail] ||
       result.status_detail;
 
-    OrderHistoryService.record({
-      order: { ...order, statusId: previousStatusId } as Order,
-      toStatusId: newStatus,
-      changedByRole: ChangedByRole.PAYMENT_GATEWAY,
-      notes: `Sistema: ${mpStatusLabel}${mpDetailLabel ? ` - ${mpDetailLabel}` : ''}`,
-    });
+    trackBackgroundTask(
+      OrderHistoryService.record({
+        order: { ...order, statusId: previousStatusId } as Order,
+        toStatusId: newStatus,
+        changedByRole: ChangedByRole.PAYMENT_GATEWAY,
+        notes: `Sistema: ${mpStatusLabel}${mpDetailLabel ? ` - ${mpDetailLabel}` : ''}`,
+      }),
+    );
 
     // Disparar evento de domínio correspondente
     const domainEvent = ORDER_STATUS_EVENTS[newStatus];
@@ -255,12 +258,14 @@ export class PaymentService {
 
       await this.orderRepository.update(order.id, { statusId: OrderStatus.REFUNDED });
 
-      OrderHistoryService.record({
-        order: { ...order, statusId: previousStatusId } as Order,
-        toStatusId: OrderStatus.REFUNDED,
-        changedByRole: ChangedByRole.SYSTEM,
-        notes: 'Reembolso processado via sistema',
-      });
+      trackBackgroundTask(
+        OrderHistoryService.record({
+          order: { ...order, statusId: previousStatusId } as Order,
+          toStatusId: OrderStatus.REFUNDED,
+          changedByRole: ChangedByRole.SYSTEM,
+          notes: 'Reembolso processado via sistema',
+        }),
+      );
 
       domainEvents.dispatch(OrderDomainEvent.ORDER_REFUNDED, {
         orderId: order.id,
@@ -321,13 +326,15 @@ export class PaymentService {
       cancelledAt: new Date(),
     });
 
-    OrderHistoryService.record({
-      order: { ...order, statusId: previousStatusId } as Order,
-      toStatusId: OrderStatus.CANCELLED,
-      changedById: userId,
-      changedByRole: isAdmin ? ChangedByRole.ADMIN : ChangedByRole.USER,
-      notes: isAdmin ? 'Cancelado pelo administrador' : 'Cancelado pelo cliente',
-    });
+    trackBackgroundTask(
+      OrderHistoryService.record({
+        order: { ...order, statusId: previousStatusId } as Order,
+        toStatusId: OrderStatus.CANCELLED,
+        changedById: userId,
+        changedByRole: isAdmin ? ChangedByRole.ADMIN : ChangedByRole.USER,
+        notes: isAdmin ? 'Cancelado pelo administrador' : 'Cancelado pelo cliente',
+      }),
+    );
 
     domainEvents.dispatch(OrderDomainEvent.ORDER_CANCELLED, {
       orderId: order.id,

@@ -19,6 +19,7 @@ import { CPF } from '../domain/value-objects/CPF';
 import { ProductSize } from '../entities/ProductSize';
 import { ORDER, MONEY, SECURITY, ERROR_MESSAGES, HTTP_STATUS } from '../../constants';
 import { domainEvents } from '../domain/events/DomainEvents';
+import { trackBackgroundTask } from '../../utils/backgroundTasks';
 import { OrderHistoryService } from './OrderHistoryService';
 import { OrderDomainEvent, ChangedByRole } from '../../types/domain-enums';
 import { ShippingAddressData, OrderItemInput } from '../../types';
@@ -208,15 +209,17 @@ export class OrderService {
     await this.orderRepository.update(order.id, updatePayload);
 
     // Registrar no histórico (fire-and-forget)
-    OrderHistoryService.record({
-      order: { ...order, statusId: previousStatusId } as Order,
-      toStatusId: newStatusId,
-      changedById,
-      changedByRole: changedByRole as ChangedByRole,
-      notes,
-      trackingCode,
-      trackingUrl,
-    });
+    trackBackgroundTask(
+      OrderHistoryService.record({
+        order: { ...order, statusId: previousStatusId } as Order,
+        toStatusId: newStatusId,
+        changedById,
+        changedByRole: changedByRole as ChangedByRole,
+        notes,
+        trackingCode,
+        trackingUrl,
+      }),
+    );
 
     // Disparar evento de domínio
     const eventName = ORDER_STATUS_EVENTS[newStatusId];
@@ -329,12 +332,14 @@ export class OrderService {
     }
 
     // Registrar histórico inicial (status PENDING)
-    OrderHistoryService.record({
-      order: { ...order, statusId: 0 } as Order,
-      toStatusId: OrderStatus.PENDING,
-      changedByRole: ChangedByRole.SYSTEM,
-      notes: 'Pedido criado',
-    });
+    trackBackgroundTask(
+      OrderHistoryService.record({
+        order: { ...order, statusId: 0 } as Order,
+        toStatusId: OrderStatus.PENDING,
+        changedByRole: ChangedByRole.SYSTEM,
+        notes: 'Pedido criado',
+      }),
+    );
 
     // Disparar evento ORDER_CREATED
     domainEvents.dispatch(OrderDomainEvent.ORDER_CREATED, {

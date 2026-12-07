@@ -12,6 +12,7 @@ import { CPF } from '../domain/value-objects/CPF';
 import { Password as PasswordVO } from '../domain/value-objects/Password';
 import { EmailService } from './EmailService';
 import { injectable, inject } from 'tsyringe';
+import { trackBackgroundTask } from '../../utils/backgroundTasks';
 
 /**
  * Service responsável pela lógica de negócio relacionada a usuários
@@ -96,7 +97,7 @@ export class UserService {
     await this.emailVerificationRepository.remove(verification);
 
     // Envia e-mail de boas-vindas (assíncrono, não bloqueia o retorno)
-    this.emailService.sendWelcomeEmail(user.email, user.name);
+    trackBackgroundTask(this.emailService.sendWelcomeEmail(user.email, user.name));
 
     // Retorna dados do usuário sem informações sensíveis
     return this.getSanitizedUserOutput(user);
