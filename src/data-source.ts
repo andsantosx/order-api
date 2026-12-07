@@ -1,7 +1,8 @@
 import 'reflect-metadata';
 import path from 'path';
 import { DataSource } from 'typeorm';
-import { env } from './config/env';
+import { env, isServerless } from './config/env';
+import { buildConnectionOptions } from './config/database';
 import { Product } from './api/entities/Product';
 import { User } from './api/entities/User';
 import { Order } from './api/entities/Order';
@@ -31,8 +32,12 @@ export const AppDataSource = new DataSource({
   username: env.DB_USER,
   password: env.DB_PASSWORD,
   database: env.DB_NAME,
-  synchronize: env.NODE_ENV === 'development',
-  migrationsRun: env.NODE_ENV === 'production',
+  ...buildConnectionOptions({
+    NODE_ENV: env.NODE_ENV,
+    DB_SSL: env.DB_SSL,
+    DB_POOL_MAX: env.DB_POOL_MAX,
+    isServerless: isServerless(),
+  }),
   logging: env.NODE_ENV === 'development',
   entities: [
     Product,

@@ -16,6 +16,16 @@ const envSchema = z.object({
     .transform((val) => parseInt(val, 10))
     .or(z.number())
     .default(5432),
+  DB_SSL: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((val) => val === 'true'),
+  // Tamanho do pool na Vercel (padrão: 3)
+  DB_POOL_MAX: z
+    .string()
+    .regex(/^[1-9]\d*$/)
+    .transform(Number)
+    .optional(),
 
   // Autenticação e Segurança
   JWT_SECRET: z.string().min(32, 'JWT_SECRET deve ter pelo menos 32 caracteres'),
@@ -106,3 +116,4 @@ export const env = _env.data;
 export const isProduction = (): boolean => env.NODE_ENV === 'production';
 export const isDevelopment = (): boolean => env.NODE_ENV === 'development';
 export const isTest = (): boolean => env.NODE_ENV === 'test';
+export const isServerless = (): boolean => process.env.VERCEL === '1';
