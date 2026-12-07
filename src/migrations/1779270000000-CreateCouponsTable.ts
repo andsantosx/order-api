@@ -42,7 +42,7 @@ export class CreateCouponsTable1779270000000 implements MigrationInterface {
     await queryRunner.query(`
       ALTER TABLE "orders" DROP CONSTRAINT "FK_orders_coupon"
     `);
-    
+
     await queryRunner.query(`
       ALTER TABLE "orders" 
       DROP COLUMN "coupon_id",
@@ -54,7 +54,7 @@ export class CreateCouponsTable1779270000000 implements MigrationInterface {
     await queryRunner.query(`
       DROP INDEX "IDX_coupons_code"
     `);
-    
+
     await queryRunner.query(`
       DROP TABLE "coupons"
     `);

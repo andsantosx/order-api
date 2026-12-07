@@ -1,4 +1,5 @@
 import swaggerJsdoc from 'swagger-jsdoc';
+import { log } from './logger';
 
 const options = {
   definition: {
@@ -32,4 +33,16 @@ const options = {
   apis: ['./src/api/routes/*.ts'], // Path to the API docs
 };
 
-export const specs = swaggerJsdoc(options);
+// A documentação nunca pode impedir a API de subir
+function buildSpecs(): object {
+  try {
+    return swaggerJsdoc(options);
+  } catch (error: unknown) {
+    log.warn('Swagger: falha ao gerar a documentação', {
+      error: error instanceof Error ? error.message : 'Unknown error',
+    });
+    return options.definition;
+  }
+}
+
+export const specs = buildSpecs();

@@ -10,7 +10,7 @@ export const syncCartSchema = z.object({
           quantity: z.number().int().min(1, 'Quantidade mínima é 1'),
           customName: z.string().max(12, 'Nome personalizado muito longo').optional().nullable(),
           customNumber: z.string().max(2, 'Número personalizado muito longo').optional().nullable(),
-        })
+        }),
       )
       .default([]),
   }),

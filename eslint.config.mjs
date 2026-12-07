@@ -19,6 +19,7 @@ export default [
     languageOptions: {
       globals: {
         process: "readonly",
+        console: "readonly",
         beforeAll: "readonly",
         afterAll: "readonly",
         beforeEach: "readonly",
@@ -38,6 +39,7 @@ export default [
         AbortSignal: "readonly",
         AbortController: "readonly",
         setTimeout: "readonly",
+        setImmediate: "readonly",
         clearTimeout: "readonly",
         URLSearchParams: "readonly",
       },

@@ -1,4 +1,5 @@
 import { Order } from '../entities/Order';
+import { ShippingAddress } from '../entities/ShippingAddress';
 import {
   PaymentRequestBody,
   PaymentRequestData,
@@ -12,8 +13,15 @@ export class PaymentMapper {
   /**
    * Converte um Pedido e dados do Pagamento para o corpo da requisição do Mercado Pago
    * Foca em enviar o máximo de detalhes possível para atingir score de segurança 100/100
+   *
+   * `useOrderAddress` é verdadeiro só para o dono do pedido e o admin. Para os demais vale
+   * apenas o endereço digitado, completo; sem ele o envio segue sem endereço.
    */
-  public static toMercadoPago(order: Order, data: PaymentRequestData): PaymentRequestBody {
+  public static toMercadoPago(
+    order: Order,
+    data: PaymentRequestData,
+    useOrderAddress: boolean,
+  ): PaymentRequestBody {
     const amount = Number(order.totalAmount) / MONEY.CENTS_PER_REAL;
 
     // Mapeamento detalhado do Payer (Anti-fraude 100/100)
@@ -24,7 +32,9 @@ export class PaymentMapper {
       lastName: (payerName.split(' ').slice(1).join(' ') || 'Final').trim(),
     }) as PayerData;
 
-    const shipping = order.shippingAddress?.[0];
+    const address = useOrderAddress
+      ? this.fromOrderAddress(order.shippingAddress?.[0])
+      : this.fromTypedAddress(data.payer?.address);
 
     const mpBody: PaymentRequestBody = {
       transaction_amount: amount,
@@ -42,25 +52,7 @@ export class PaymentMapper {
           type: payer.identification?.type || 'CPF',
           number: payer.identification?.number?.replace(/\D/g, '') || '',
         },
-        address: {
-          zip_code:
-            payer.address?.zipCode?.replace(/\D/g, '') ||
-            shipping?.zipCode?.replace(/\D/g, '') ||
-            '00000000',
-          street_name: payer.address?.streetName || shipping?.street || 'Rua não informada',
-          street_number: (payer.address?.streetNumber || shipping?.number || '0').toString(),
-          neighborhood: payer.address?.neighborhood || shipping?.neighborhood || 'Centro',
-          city: payer.address?.cityName || shipping?.city || 'Cidade não informada',
-          federal_unit: (
-            payer.address?.federalUnit ||
-            payer.address?.stateId ||
-            shipping?.state ||
-            'SP'
-          )
-            .toString()
-            .substring(0, 2)
-            .toUpperCase(),
-        },
+        address,
       },
 
       additional_info: {
@@ -75,13 +67,10 @@ export class PaymentMapper {
                 number: payer.phone.number || '',
               }
             : undefined,
-          address: {
-            zip_code:
-              payer.address?.zipCode?.replace(/\D/g, '') ||
-              shipping?.zipCode?.replace(/\D/g, '') ||
-              '00000000',
-            street_name: payer.address?.streetName || shipping?.street || 'Rua não informada',
-            street_number: (payer.address?.streetNumber || shipping?.number || '0').toString(),
+          address: address && {
+            zip_code: address.zip_code,
+            street_name: address.street_name,
+            street_number: address.street_number,
           },
         },
       },
@@ -102,6 +91,35 @@ export class PaymentMapper {
     return mpBody;
   }
 
+  private static fromOrderAddress(shipping?: ShippingAddress) {
+    return {
+      zip_code: shipping?.zipCode?.replace(/\D/g, '') || '00000000',
+      street_name: shipping?.street || 'Rua não informada',
+      street_number: (shipping?.number || '0').toString(),
+      neighborhood: shipping?.neighborhood || 'Centro',
+      city: shipping?.city || 'Cidade não informada',
+      federal_unit: (shipping?.state || 'SP').substring(0, 2).toUpperCase(),
+    };
+  }
+
+  /** Endereço digitado por quem paga, ou nada se faltar algum campo */
+  private static fromTypedAddress(typed?: PayerData['address']) {
+    const address = {
+      zip_code: typed?.zipCode?.replace(/\D/g, '') ?? '',
+      street_name: typed?.streetName?.trim() ?? '',
+      street_number: String(typed?.streetNumber ?? '').trim(),
+      neighborhood: typed?.neighborhood?.trim() ?? '',
+      city: typed?.cityName?.trim() ?? '',
+      federal_unit: (typed?.federalUnit || typed?.stateId || '').trim().toUpperCase(),
+    };
+    const isComplete =
+      Object.values(address).every(Boolean) &&
+      address.zip_code.length === 8 &&
+      address.federal_unit.length === 2;
+
+    return isComplete ? address : undefined;
+  }
+
   /**
    * Mapeia os itens do pedido para o formato detalhado do Mercado Pago
    */
@@ -117,39 +135,36 @@ export class PaymentMapper {
   }
 
   /**
-   * Normaliza a resposta para o frontend (CamelCase)
+   * Resposta para o frontend: lista fixa de campos, só os que o site usa.
+   * A resposta do Mercado Pago ecoa pagador e endereço, então nada é repassado em bloco.
    */
   public static toFrontendResponse(result: MercadoPagoPaymentResponse) {
     // Force conversion to a plain object because the SDK might return a class instance
     // that doesn't serialize properly over the wire.
-    const rawData = JSON.parse(JSON.stringify(result));
+    const raw = JSON.parse(JSON.stringify(result));
 
     // Robustly find point_of_interaction
-    const pi = rawData.point_of_interaction || rawData.pointOfInteraction || {};
-    const td_base = pi.transaction_data || pi.transactionData || {};
-    const details = rawData.transaction_details || rawData.transactionDetails || {};
-
-    // Universal mapping: merge specific transaction data with details and barcode
-    const td = {
-      ...details,
-      ...td_base,
-      barcode_content:
-        rawData.barcode?.content || details.barcode?.content || td_base.bar_code || td_base.barcode,
+    const interaction = raw.point_of_interaction || raw.pointOfInteraction || {};
+    const data = {
+      ...(raw.transaction_details || raw.transactionDetails),
+      ...(interaction.transaction_data || interaction.transactionData),
     };
 
     return {
-      id: rawData.id,
-      status: rawData.status,
-      statusDetail: rawData.status_detail || rawData.statusDetail,
-      dateOfExpiration: rawData.date_of_expiration || rawData.dateOfExpiration,
-      pointOfInteraction: {
-        transaction_data: td,
-      },
-      externalReference: rawData.external_reference || rawData.externalReference,
-      transactionAmount: rawData.transaction_amount || rawData.transactionAmount,
-      paymentMethodId: rawData.payment_method_id || rawData.paymentMethodId,
-      installments: rawData.installments,
-      raw: rawData,
+      id: raw.id,
+      status: raw.status,
+      statusDetail: raw.status_detail || raw.statusDetail,
+      paymentMethodId: raw.payment_method_id || raw.paymentMethodId,
+      dateOfExpiration: raw.date_of_expiration || raw.dateOfExpiration || data.expires_at,
+      qrCode: data.qr_code,
+      qrCodeBase64: data.qr_code_base64,
+      barcode:
+        data.digitable_line ||
+        raw.barcode?.content ||
+        data.barcode?.content ||
+        data.bar_code ||
+        (typeof data.barcode === 'string' ? data.barcode : undefined),
+      ticketUrl: data.external_resource_url || data.ticket_url,
     };
   }
 }

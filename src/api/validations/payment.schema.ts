@@ -27,6 +27,20 @@ export const processPaymentSchema = z.object({
         first_name: z.string().optional(),
         lastName: z.string().optional(),
         last_name: z.string().optional(),
+        // Usado só quando quem paga não é o dono; em formato inesperado é ignorado
+        address: z
+          .object({
+            zipCode: z.string(),
+            streetName: z.string(),
+            streetNumber: z.union([z.string(), z.number()]),
+            neighborhood: z.string(),
+            cityName: z.string(),
+            stateId: z.string(),
+            federalUnit: z.string(),
+          })
+          .partial()
+          .optional()
+          .catch(undefined),
       }),
       // O Brick pode enviar dados adicionais dentro de formData
       formData: z.record(z.string(), z.any()).optional(),

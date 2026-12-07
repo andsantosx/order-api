@@ -1,5 +1,6 @@
 import { EventEmitter } from 'events';
 import { log } from '../../../config/logger';
+import { trackBackgroundTask } from '../../../utils/backgroundTasks';
 
 /**
  * DomainEvents
@@ -30,7 +31,11 @@ class DomainEvents extends EventEmitter {
    */
   public dispatch(event: string, data: unknown): void {
     log.debug(`[DomainEvent] Dispatching: ${event}`);
-    this.emit(event, data);
+    // Equivale a emit(), guardando as promises dos handlers assíncronos
+    for (const listener of this.rawListeners(event)) {
+      const result: unknown = listener.call(this, data);
+      if (result instanceof Promise) trackBackgroundTask(result);
+    }
   }
 
   /**

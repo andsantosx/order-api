@@ -28,7 +28,8 @@ import shippingRoutes from './api/routes/shippingRoutes';
 import couponRoutes from './api/routes/couponRoutes';
 import cartRoutes from './api/routes/cartRoutes';
 import notificationRoutes from './api/routes/notificationRoutes';
-
+import internalRoutes from './api/routes/internalRoutes';
+import { checkMercadoPago } from './api/services/MercadoPagoHealthService';
 
 // Carrega variáveis de ambiente
 dotenv.config();
@@ -132,23 +133,8 @@ app.get('/health', async (req: Request, res: Response) => {
     log.error('Database health check failed', { error });
   }
 
-  // Check Mercado Pago (simple ping)
-  try {
-    const mpStart = Date.now();
-    const response = await fetch('https://api.mercadopago.com/v1/payment_methods', {
-      method: 'HEAD',
-      signal: AbortSignal.timeout(3000), // 3s timeout
-    });
-    healthcheck.checks.mercadopago = {
-      status: response.ok ? 'ok' : 'error',
-      responseTime: `${Date.now() - mpStart}ms`,
-    };
-    if (!response.ok) healthcheck.status = 'degraded';
-  } catch (error) {
-    healthcheck.checks.mercadopago = { status: 'error', responseTime: '0ms' };
-    healthcheck.status = 'degraded';
-    log.warn('Mercado Pago health check failed', { error });
-  }
+  healthcheck.checks.mercadopago = await checkMercadoPago();
+  if (healthcheck.checks.mercadopago.status === 'error') healthcheck.status = 'degraded';
 
   const statusCode = healthcheck.status === 'ok' ? 200 : 503;
   res.status(statusCode).json(healthcheck);
@@ -180,7 +166,7 @@ app.use('/api/shipping', shippingRoutes);
 app.use('/api/coupons', couponRoutes);
 app.use('/api/cart', cartRoutes);
 app.use('/api/notifications', notificationRoutes);
-
+app.use('/api/internal', internalRoutes);
 
 // ==========================================
 // 5. Tratamento de Erros e 404

@@ -16,6 +16,19 @@ const envSchema = z.object({
     .transform((val) => parseInt(val, 10))
     .or(z.number())
     .default(5432),
+  DB_SSL: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((val) => val === 'true'),
+  // Tamanho do pool na Vercel (padrão: 3)
+  DB_POOL_MAX: z
+    .string()
+    .regex(/^[1-9]\d*$/)
+    .transform(Number)
+    .optional(),
+
+  // Segredo dos jobs disparados por HTTP (sem ele o endpoint interno responde 503)
+  CRON_SECRET: z.string().min(32, 'CRON_SECRET deve ter pelo menos 32 caracteres').optional(),
 
   // Autenticação e Segurança
   JWT_SECRET: z.string().min(32, 'JWT_SECRET deve ter pelo menos 32 caracteres'),
@@ -90,7 +103,11 @@ const envSchema = z.object({
 const _env = envSchema.safeParse(process.env);
 
 if (!_env.success) {
-  console.error('❌ Erro na validação do arquivo .env:', JSON.stringify(_env.error.format(), null, 2));
+  // eslint-disable-next-line no-console -- o logger depende deste arquivo
+  console.error(
+    '❌ Erro na validação do arquivo .env:',
+    JSON.stringify(_env.error.format(), null, 2),
+  );
   throw new Error('Variáveis de ambiente inválidas');
 }
 
@@ -102,3 +119,4 @@ export const env = _env.data;
 export const isProduction = (): boolean => env.NODE_ENV === 'production';
 export const isDevelopment = (): boolean => env.NODE_ENV === 'development';
 export const isTest = (): boolean => env.NODE_ENV === 'test';
+export const isServerless = (): boolean => process.env.VERCEL === '1';

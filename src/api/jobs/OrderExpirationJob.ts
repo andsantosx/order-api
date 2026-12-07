@@ -24,11 +24,12 @@ export class OrderExpirationJob {
   /**
    * Executa a lógica de cancelamento de pedidos expirados.
    * Filtra pedidos por status (Pendente/Processando) e data de criação.
+   * Retorna false se a rotina falhou como um todo (falhas por item só são logadas).
    */
-  public static async checkExpirations(): Promise<void> {
+  public static async checkExpirations(): Promise<boolean> {
     if (this.isRunning) {
       log.debug('[OrderExpirationJob] Já existe uma execução em curso. Pulando esta rodada...');
-      return;
+      return true;
     }
 
     this.isRunning = true;
@@ -54,7 +55,7 @@ export class OrderExpirationJob {
 
       if (expiredOrders.length === 0) {
         log.info('[OrderExpirationJob] Nenhum pedido expirado para processar.');
-        return;
+        return true;
       }
 
       log.info(
@@ -84,10 +85,13 @@ export class OrderExpirationJob {
       }
 
       log.info(`[OrderExpirationJob] Finalizado. ${count} pedidos foram cancelados agora.`);
+
+      return true;
     } catch (error: unknown) {
       log.error('[OrderExpirationJob] Erro inesperado na rotina de expiração:', {
         error: error instanceof Error ? error.message : 'Unknown error',
       });
+      return false;
     } finally {
       this.isRunning = false;
     }

@@ -21,8 +21,16 @@ import { AppDataSource } from '../../data-source';
 import { client } from '../../config/mercadopago';
 import { Payment, PaymentRefund } from 'mercadopago';
 import { domainEvents } from '../domain/events/DomainEvents';
+import { trackBackgroundTask } from '../../utils/backgroundTasks';
 import { OrderHistoryService } from './OrderHistoryService';
 import { injectable, container } from 'tsyringe';
+import { JwtPayload } from '../../types';
+
+/** Boleto e lotérica: o Mercado Pago pede o endereço do pagador */
+const BOLETO_METHODS = /^(bol|pec)|ticket/;
+
+/** E-mail e números longos (CPF, telefone, CEP) que uma mensagem de erro possa repetir */
+const PERSONAL_DATA = /\S+@\S+|\d[\d.-]{6,}\d/g;
 
 const paymentClient = new Payment(client);
 const refundClient = new PaymentRefund(client);
@@ -89,13 +97,13 @@ export class PaymentService {
    * Processa o pagamento via Mercado Pago (Checkout Transparente).
    *
    * Fluxo:
-   * 1. Valida e busca o pedido
+   * 1. Busca o pedido e confere se ainda pode ser pago
    * 2. Constrói o payload para o MP
    * 3. Envia o pagamento
    * 4. Sincroniza o status do pedido
    * 5. Retorna resposta normalizada para o frontend
    */
-  public async processPayment(data: PaymentRequestData): Promise<unknown> {
+  public async processPayment(data: PaymentRequestData, viewer?: JwtPayload): Promise<unknown> {
     const orderId = data.orderId || data.externalReference || data.metadata?.orderId;
 
     if (!orderId) {
@@ -107,7 +115,27 @@ export class PaymentService {
     try {
       const order = await this.orderService.getOne(orderId as string, undefined, true);
 
-      const mpBody = PaymentMapper.toMercadoPago(order, data);
+      if (!order.isPayable()) {
+        throw new AppError(
+          'Este pedido não pode mais ser pago.',
+          HTTP_STATUS.CONFLICT,
+          true,
+          'ORDER_NOT_PAYABLE',
+        );
+      }
+
+      // O endereço do pedido não vai no pagamento de quem não é o dono nem admin
+      const isOwner = this.orderService.canSeeEverything(order, viewer?.userId, viewer?.isAdmin);
+      const mpBody = PaymentMapper.toMercadoPago(order, data, isOwner);
+
+      if (BOLETO_METHODS.test(mpBody.payment_method_id) && !mpBody.payer.address) {
+        throw new AppError(
+          'Informe o endereço completo do pagador para gerar o boleto.',
+          HTTP_STATUS.BAD_REQUEST,
+          true,
+          'PAYER_ADDRESS_REQUIRED',
+        );
+      }
 
       // Validação crítica para Boletos: CPF é obrigatório pela API do MP
       if (mpBody.payment_method_id.includes('ticket') && !mpBody.payer?.identification?.number) {
@@ -118,10 +146,11 @@ export class PaymentService {
 
       const idempotencyKey = `order_${order.id}_${Date.now()}`;
 
+      // O corpo leva CPF, e-mail, endereço e token do cartão: nunca vai para o log
       log.info('[PaymentService] Sending to Mercado Pago', {
         orderId: order.id,
         method: mpBody.payment_method_id,
-        payload: JSON.stringify(mpBody, null, 2),
+        amount: mpBody.transaction_amount,
       });
 
       const response = await paymentClient.create({
@@ -133,6 +162,7 @@ export class PaymentService {
 
       log.info('[PaymentService] MP response received', {
         orderId: order.id,
+        paymentId: result.id,
         status: result.status,
         statusDetail: result.status_detail,
       });
@@ -192,12 +222,14 @@ export class PaymentService {
       STATUS_DETAIL_MESSAGES[result.status_detail as MercadoPagoStatusDetail] ||
       result.status_detail;
 
-    OrderHistoryService.record({
-      order: { ...order, statusId: previousStatusId } as Order,
-      toStatusId: newStatus,
-      changedByRole: ChangedByRole.PAYMENT_GATEWAY,
-      notes: `Sistema: ${mpStatusLabel}${mpDetailLabel ? ` - ${mpDetailLabel}` : ''}`,
-    });
+    trackBackgroundTask(
+      OrderHistoryService.record({
+        order: { ...order, statusId: previousStatusId } as Order,
+        toStatusId: newStatus,
+        changedByRole: ChangedByRole.PAYMENT_GATEWAY,
+        notes: `Sistema: ${mpStatusLabel}${mpDetailLabel ? ` - ${mpDetailLabel}` : ''}`,
+      }),
+    );
 
     // Disparar evento de domínio correspondente
     const domainEvent = ORDER_STATUS_EVENTS[newStatus];
@@ -255,12 +287,14 @@ export class PaymentService {
 
       await this.orderRepository.update(order.id, { statusId: OrderStatus.REFUNDED });
 
-      OrderHistoryService.record({
-        order: { ...order, statusId: previousStatusId } as Order,
-        toStatusId: OrderStatus.REFUNDED,
-        changedByRole: ChangedByRole.SYSTEM,
-        notes: 'Reembolso processado via sistema',
-      });
+      trackBackgroundTask(
+        OrderHistoryService.record({
+          order: { ...order, statusId: previousStatusId } as Order,
+          toStatusId: OrderStatus.REFUNDED,
+          changedByRole: ChangedByRole.SYSTEM,
+          notes: 'Reembolso processado via sistema',
+        }),
+      );
 
       domainEvents.dispatch(OrderDomainEvent.ORDER_REFUNDED, {
         orderId: order.id,
@@ -321,13 +355,15 @@ export class PaymentService {
       cancelledAt: new Date(),
     });
 
-    OrderHistoryService.record({
-      order: { ...order, statusId: previousStatusId } as Order,
-      toStatusId: OrderStatus.CANCELLED,
-      changedById: userId,
-      changedByRole: isAdmin ? ChangedByRole.ADMIN : ChangedByRole.USER,
-      notes: isAdmin ? 'Cancelado pelo administrador' : 'Cancelado pelo cliente',
-    });
+    trackBackgroundTask(
+      OrderHistoryService.record({
+        order: { ...order, statusId: previousStatusId } as Order,
+        toStatusId: OrderStatus.CANCELLED,
+        changedById: userId,
+        changedByRole: isAdmin ? ChangedByRole.ADMIN : ChangedByRole.USER,
+        notes: isAdmin ? 'Cancelado pelo administrador' : 'Cancelado pelo cliente',
+      }),
+    );
 
     domainEvents.dispatch(OrderDomainEvent.ORDER_CANCELLED, {
       orderId: order.id,
@@ -385,7 +421,7 @@ export class PaymentService {
       } catch (error: unknown) {
         log.error('[Webhook] Error processing notification', {
           error: error instanceof Error ? error.message : 'Unknown error',
-          payload,
+          paymentId: data.id,
         });
       }
     }
@@ -403,16 +439,18 @@ export class PaymentService {
     const statusCode = err.statusCode ?? err.status ?? 500;
     const message = err.message ?? 'Erro inesperado no checkout';
 
-    const details =
-      ((error as Record<string, unknown>).api_response as Record<string, unknown>)?.body ||
-      (error as Record<string, unknown>).cause ||
-      {};
+    // Mensagem e descrições do MP podem repetir dados do pagador; os códigos bastam
+    const { cause } = error as { cause?: unknown };
 
     log.error('[PaymentService] Payment failure', {
       orderId,
       statusCode,
-      message,
-      details: JSON.stringify(details, null, 2),
+      errorCodes: Array.isArray(cause) ? cause.map((item) => item?.code) : [],
+      // O Mercado Pago rejeita com objeto simples; Error é falha de rede, lib ou código
+      ...(error instanceof Error && {
+        errorName: error.name,
+        errorMessage: error.message.replace(PERSONAL_DATA, '[oculto]'),
+      }),
     });
 
     if (err.status_detail) {

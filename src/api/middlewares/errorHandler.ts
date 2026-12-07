@@ -1,41 +1,12 @@
 import { Request, Response, NextFunction } from 'express';
 import { ZodError } from 'zod';
+import { MulterError } from 'multer';
 import { QueryFailedError } from 'typeorm';
 import { log } from '../../config/logger';
 import { PostgresQueryError } from '../../types/system';
 import { isProduction } from '../../config/env';
 import { PaymentException } from '../exceptions/PaymentException';
-
-/**
- * Sanitiza o body da requisição removendo campos sensíveis antes de logar
- * CRÍTICO: Nunca logar senhas, tokens ou dados sensíveis
- */
-function sanitizeBodyForLogging(body: unknown): unknown {
-  if (!body || typeof body !== 'object') return body;
-
-  const sensitiveFields = [
-    'password',
-    'token',
-    'secret',
-    'apiKey',
-    'accessToken',
-    'refreshToken',
-    'cardNumber',
-    'cvv',
-    'securityCode',
-    'cardCvv',
-  ];
-
-  const sanitized = { ...body } as Record<string, unknown>;
-
-  for (const field of sensitiveFields) {
-    if (field in sanitized) {
-      sanitized[field] = '[REDACTED]';
-    }
-  }
-
-  return sanitized;
-}
+import { HTTP_STATUS } from '../../constants';
 
 /**
  * Classe customizada para erros da aplicação
@@ -44,11 +15,14 @@ function sanitizeBodyForLogging(body: unknown): unknown {
 export class AppError extends Error {
   public readonly statusCode: number;
   public readonly isOperational: boolean;
+  /** Identificador estável do erro, para o site não depender do texto */
+  public readonly code?: string;
 
-  constructor(message: string, statusCode = 400, isOperational = true) {
+  constructor(message: string, statusCode = 400, isOperational = true, code?: string) {
     super(message);
     this.statusCode = statusCode;
     this.isOperational = isOperational;
+    this.code = code;
 
     // Mantém o stack trace correto
     Object.setPrototypeOf(this, AppError.prototype);
@@ -81,14 +55,15 @@ export const errorHandler = (err: Error, req: Request, res: Response, _next: Nex
     return res.status(err.statusCode).json({
       status: 'error',
       message: err.message,
+      code: err.code,
     });
   }
 
   // 2. PaymentException - Erros de pagamento (Mercado Pago)
   if (err instanceof PaymentException) {
+    // Sem a mensagem: ela pode vir do Mercado Pago repetindo dados do pagador
     log.warn('Erro de pagamento', {
       name: err.name,
-      message: err.message,
       statusCode: err.statusCode,
       code: err.code,
       path: req.path,
@@ -99,6 +74,14 @@ export const errorHandler = (err: Error, req: Request, res: Response, _next: Nex
       status: 'error',
       message: err.message,
       code: err.code,
+    });
+  }
+
+  // Upload acima do limite do multer
+  if (err instanceof MulterError && err.code === 'LIMIT_FILE_SIZE') {
+    return res.status(HTTP_STATUS.PAYLOAD_TOO_LARGE).json({
+      status: 'error',
+      message: 'Imagem muito grande. O limite é de 4 MB.',
     });
   }
 
@@ -127,7 +110,8 @@ export const errorHandler = (err: Error, req: Request, res: Response, _next: Nex
     // Duplicate key violation (PostgreSQL)
     if (dbError.code === '23505') {
       log.warn('Violação de chave única no banco de dados', {
-        detail: dbError.detail,
+        // O `detail` repete o valor (CPF, e-mail); o nome da restrição basta
+        constraint: dbError.constraint,
         path: req.path,
       });
 
@@ -140,7 +124,8 @@ export const errorHandler = (err: Error, req: Request, res: Response, _next: Nex
     // Foreign key violation
     if (dbError.code === '23503') {
       log.warn('Violação de chave estrangeira no banco de dados', {
-        detail: dbError.detail,
+        // O `detail` repete o valor (CPF, e-mail); o nome da restrição basta
+        constraint: dbError.constraint,
         path: req.path,
       });
 
@@ -165,7 +150,8 @@ export const errorHandler = (err: Error, req: Request, res: Response, _next: Nex
     path: req.path,
     method: req.method,
     userId: req.user?.userId,
-    body: sanitizeBodyForLogging(req.body), // NUNCA logar senhas/tokens
+    // Só os nomes: os valores levam senha, token, CPF e endereço, inclusive aninhados
+    bodyFields: Object.keys(req.body ?? {}),
   });
 
   // Em produção, não expor detalhes do erro

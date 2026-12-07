@@ -109,10 +109,7 @@ export const updateCouponSchema = z.object({
 
 export const validateCouponSchema = z.object({
   query: z.object({
-    code: z
-      .string()
-      .min(1, 'Código é obrigatório')
-      .trim(),
+    code: z.string().min(1, 'Código é obrigatório').trim(),
     itemCount: z
       .string()
       .min(1, 'Quantidade de itens é obrigatória')
@@ -122,6 +119,9 @@ export const validateCouponSchema = z.object({
       .string()
       .optional()
       .transform((val) => (val ? parseInt(val, 10) : undefined))
-      .refine((val) => val === undefined || (!isNaN(val) && val >= 0), 'Subtotal deve ser um número válido em centavos'),
+      .refine(
+        (val) => val === undefined || (!isNaN(val) && val >= 0),
+        'Subtotal deve ser um número válido em centavos',
+      ),
   }),
 });

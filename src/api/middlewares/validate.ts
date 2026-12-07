@@ -31,7 +31,7 @@ export const validate =
     } catch (error) {
       if (error instanceof ZodError) {
         log.warn('Zod Validation Error', {
-          path: req.originalUrl,
+          path: req.originalUrl.split('?')[0],
           issues: error.issues,
         });
         return res.status(400).json({

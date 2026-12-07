@@ -94,7 +94,9 @@ describe('Payment Flow Integration (Mercado Pago)', () => {
       .send({
         items: [
           {
-            productId: (await TestDataSource.getRepository('Product').findOneBy({ name: 'Test Product' }))?.id,
+            productId: (
+              await TestDataSource.getRepository('Product').findOneBy({ name: 'Test Product' })
+            )?.id,
             quantity: 1,
             size: 'M',
           },
@@ -135,14 +137,10 @@ describe('Payment Flow Integration (Mercado Pago)', () => {
     expect(updatedOrder?.statusId).toBe(OrderStatus.PAID);
   });
 
-  it('🛡️ should respect idempotency using X-Idempotency-Key', async () => {
-    const idempotencyKey = `idemp_${Date.now()}`;
-
-    // First request
-    const res1 = await request(app)
+  it('🛡️ should not charge an already paid order again', async () => {
+    const res = await request(app)
       .post('/api/payments/process')
       .set('Authorization', `Bearer ${token}`)
-      .set('X-Idempotency-Key', idempotencyKey)
       .send({
         orderId,
         paymentMethodId: 'visa',
@@ -150,21 +148,7 @@ describe('Payment Flow Integration (Mercado Pago)', () => {
         token: 'card_token',
       });
 
-    expect([200, 201]).toContain(res1.status);
-
-    // Second request (same key)
-    const res2 = await request(app)
-      .post('/api/payments/process')
-      .set('Authorization', `Bearer ${token}`)
-      .set('X-Idempotency-Key', idempotencyKey)
-      .send({
-        orderId,
-        paymentMethodId: 'visa',
-        payer: { email: 'test@example.com', identification: { type: 'CPF', number: '123' } },
-        token: 'card_token',
-      });
-
-    expect(res2.status).toBe(res1.status);
-    expect(res2.body.id).toBe(res1.body.id);
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('ORDER_NOT_PAYABLE');
   });
 });
