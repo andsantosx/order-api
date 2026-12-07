@@ -49,6 +49,30 @@ export const authLimiter = rateLimit({
 });
 
 /**
+ * Rate Limiter para códigos e recuperação de senha
+ *
+ * Balde separado do login, para errar a senha não impedir a recuperação.
+ * O limite é maior que as 5 tentativas de cada código (contadas no banco),
+ * para que errar um código não impeça pedir outro.
+ * Limite: 10 falhas por 15 minutos por IP, somando as rotas abaixo
+ *
+ * Aplicar em:
+ * - POST /api/auth/forgot-password, /verify-code, /reset-password
+ * - POST /api/auth/email-status, /request-verification, /verify-email-code
+ */
+export const codeLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  skipSuccessfulRequests: true,
+  message: {
+    status: 'error',
+    message: 'Muitas tentativas. Aguarde alguns minutos e tente de novo.',
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+/**
  * Rate Limiter para Criação de Pedidos
  *
  * Previne spam e abuso do sistema de pedidos

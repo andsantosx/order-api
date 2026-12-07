@@ -46,11 +46,14 @@ function sanitizeBodyForLogging(body: unknown): unknown {
 export class AppError extends Error {
   public readonly statusCode: number;
   public readonly isOperational: boolean;
+  /** Identificador estável do erro, para o site não depender do texto */
+  public readonly code?: string;
 
-  constructor(message: string, statusCode = 400, isOperational = true) {
+  constructor(message: string, statusCode = 400, isOperational = true, code?: string) {
     super(message);
     this.statusCode = statusCode;
     this.isOperational = isOperational;
+    this.code = code;
 
     // Mantém o stack trace correto
     Object.setPrototypeOf(this, AppError.prototype);
@@ -83,6 +86,7 @@ export const errorHandler = (err: Error, req: Request, res: Response, _next: Nex
     return res.status(err.statusCode).json({
       status: 'error',
       message: err.message,
+      code: err.code,
     });
   }
 

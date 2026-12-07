@@ -15,7 +15,7 @@ import {
 } from '../schemas/userSchemas';
 import { authMiddleware } from '../middlewares/authMiddleware';
 import { recaptchaMiddleware } from '../middlewares/recaptchaMiddleware';
-import { authLimiter } from '../../config/rateLimits';
+import { authLimiter, codeLimiter } from '../../config/rateLimits';
 
 const router = Router();
 const authController = container.resolve(AuthController);
@@ -41,7 +41,7 @@ router.post('/logout', authController.logout.bind(authController));
 // Recovery password flow
 router.post(
   '/forgot-password',
-  authLimiter,
+  codeLimiter,
   recaptchaMiddleware,
   validate(forgotPasswordSchema),
   authController.forgotPassword.bind(authController),
@@ -49,14 +49,14 @@ router.post(
 
 router.post(
   '/verify-code',
-  authLimiter,
+  codeLimiter,
   validate(verifyCodeSchema),
   authController.verifyCode.bind(authController),
 );
 
 router.post(
   '/reset-password',
-  authLimiter,
+  codeLimiter,
   recaptchaMiddleware,
   validate(resetPasswordSchema),
   authController.resetPassword.bind(authController),
@@ -65,21 +65,21 @@ router.post(
 // E-mail verification flow (Unified)
 router.post(
   '/email-status',
-  authLimiter,
+  codeLimiter,
   validate(checkEmailStatusSchema),
   authController.checkEmailStatus.bind(authController),
 );
 
 router.post(
   '/request-verification',
-  authLimiter,
+  codeLimiter,
   validate(requestCheckoutVerificationSchema),
   authController.requestEmailVerification.bind(authController),
 );
 
 router.post(
   '/verify-email-code',
-  authLimiter,
+  codeLimiter,
   validate(verifyCheckoutCodeSchema),
   authController.verifyEmailCode.bind(authController),
 );

@@ -358,9 +358,20 @@ export class UserService {
     const code = generateCode();
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 minutos
 
-    if (!(await this.savePendingVerification(sanitized.email!, code, expiresAt))) {
+    const refused = await this.savePendingVerification(sanitized.email!, code, expiresAt);
+    if (refused) {
+      // Só manda usar o último código se ele ainda servir; o `code` abre esse campo no site
+      if (refused.lastCodeUsable) {
+        throw new AppError(
+          'Muitos códigos pedidos para este e-mail. Use o último recebido ou tente em 1 hora.',
+          HTTP_STATUS.TOO_MANY_REQUESTS,
+          true,
+          'VERIFICATION_CODE_LIMIT',
+        );
+      }
+      const minutes = refused.waitMinutes === 1 ? '1 minuto' : `${refused.waitMinutes} minutos`;
       throw new AppError(
-        'Muitos códigos pedidos para este e-mail. Use o último recebido ou tente em 1 hora.',
+        `Limite de códigos atingido para este e-mail. Tente de novo em ${minutes}.`,
         HTTP_STATUS.TOO_MANY_REQUESTS,
       );
     }
@@ -371,38 +382,52 @@ export class UserService {
 
   /**
    * Grava o código pendente, respeitando o limite de códigos por e-mail.
-   * É um único comando para o limite valer entre instâncias e pedidos simultâneos.
+   * O limite é decidido num único comando, que vale entre instâncias e pedidos simultâneos.
+   * Mesmo ao recusar, o ON CONFLICT trava a linha até o fim da transação, então o estado
+   * lido em seguida é o mesmo que levou à recusa.
    *
-   * @returns false se o e-mail já esgotou os códigos desta hora (nada é alterado)
+   * @returns null se gravou; se o e-mail esgotou os códigos desta hora (nada é alterado),
+   * se o último código ainda serve e quantos minutos faltam para liberar outro
    */
   private async savePendingVerification(
     email: string,
     code: string,
     expiresAt: Date,
-  ): Promise<boolean> {
+  ): Promise<{ lastCodeUsable: boolean; waitMinutes: number } | null> {
     // A janela recomeça no primeiro pedido ou depois de uma hora, sempre pelo relógio do banco
     const startsWindow = `(v.codes_in_window = 0
       OR v.code_window_started_at <= now() - interval '1 hour')`;
 
-    const saved: unknown[] = await this.emailVerificationRepository.query(
-      `INSERT INTO email_verifications AS v
-         (email, code, expires_at, is_verified, attempts, codes_in_window, code_window_started_at)
-       VALUES ($1, $2, $3, false, 0, 1, now())
-       ON CONFLICT (email) DO UPDATE SET
-         code = EXCLUDED.code,
-         expires_at = EXCLUDED.expires_at,
-         is_verified = false,
-         attempts = 0,
-         updated_at = now(),
-         codes_in_window = CASE WHEN ${startsWindow} THEN 1 ELSE v.codes_in_window + 1 END,
-         code_window_started_at =
-           CASE WHEN ${startsWindow} THEN now() ELSE v.code_window_started_at END
-       WHERE ${startsWindow} OR v.codes_in_window < $4
-       RETURNING email`,
-      [email, code, expiresAt, SECURITY.MAX_CODES_PER_EMAIL_PER_HOUR],
-    );
+    return this.emailVerificationRepository.manager.transaction(async (manager) => {
+      const saved: unknown[] = await manager.query(
+        `INSERT INTO email_verifications AS v
+           (email, code, expires_at, is_verified, attempts, codes_in_window, code_window_started_at)
+         VALUES ($1, $2, $3, false, 0, 1, now())
+         ON CONFLICT (email) DO UPDATE SET
+           code = EXCLUDED.code,
+           expires_at = EXCLUDED.expires_at,
+           is_verified = false,
+           attempts = 0,
+           updated_at = now(),
+           codes_in_window = CASE WHEN ${startsWindow} THEN 1 ELSE v.codes_in_window + 1 END,
+           code_window_started_at =
+             CASE WHEN ${startsWindow} THEN now() ELSE v.code_window_started_at END
+         WHERE ${startsWindow} OR v.codes_in_window < $4
+         RETURNING email`,
+        [email, code, expiresAt, SECURITY.MAX_CODES_PER_EMAIL_PER_HOUR],
+      );
+      if (saved.length > 0) return null;
 
-    return saved.length > 0;
+      // A validade ($2) segue o relógio do Node, como em verifyEmailCode, que a gravou assim
+      const [state] = await manager.query(
+        `SELECT expires_at > $2 AND attempts < $3 AS "lastCodeUsable",
+           GREATEST(1, CEIL(EXTRACT(EPOCH FROM
+             code_window_started_at + interval '1 hour' - now()) / 60))::int AS "waitMinutes"
+         FROM email_verifications WHERE email = $1`,
+        [email, new Date(), SECURITY.MAX_CODE_ATTEMPTS],
+      );
+      return state;
+    });
   }
 
   /**
