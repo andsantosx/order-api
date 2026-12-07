@@ -14,6 +14,10 @@ export class EmailVerification {
   @Column({ name: 'is_verified', default: false })
   isVerified!: boolean;
 
+  // Erros acumulados no código atual
+  @Column({ default: 0 })
+  attempts!: number;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt!: Date;
 

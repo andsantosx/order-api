@@ -1,3 +1,4 @@
+import { LessThan } from 'typeorm';
 import { AppDataSource } from '../../data-source';
 import { User } from '../entities/User';
 import { EmailVerification } from '../entities/EmailVerification';
@@ -13,6 +14,14 @@ import { Password as PasswordVO } from '../domain/value-objects/Password';
 import { EmailService } from './EmailService';
 import { injectable, inject } from 'tsyringe';
 import { trackBackgroundTask } from '../../utils/backgroundTasks';
+import { secureCompare } from '../../utils/secureCompare';
+import crypto from 'crypto';
+
+// Mesma resposta para e-mail inexistente, código errado e tentativas esgotadas
+const INVALID_RESET_CODE =
+  'Código inválido ou e-mail não encontrado. Após 5 erros, peça um novo código.';
+
+const generateCode = (): string => crypto.randomInt(100000, 1000000).toString();
 
 /**
  * Service responsável pela lógica de negócio relacionada a usuários
@@ -243,11 +252,12 @@ export class UserService {
     }
 
     // Gera código de 6 dígitos
-    const code = Math.floor(100000 + Math.random() * 900000).toString();
+    const code = generateCode();
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 minutos
 
     user.resetPasswordCode = code;
     user.resetPasswordExpiresAt = expiresAt;
+    user.resetPasswordAttempts = 0;
 
     await this.userRepository.save(user);
 
@@ -259,22 +269,7 @@ export class UserService {
    * Verifica se o código de recuperação é válido
    */
   async verifyCode(email: string, code: string): Promise<boolean> {
-    const sanitized = sanitizeUserData({ email });
-    const user = await this.userRepository
-      .createQueryBuilder('user')
-      .addSelect('user.resetPasswordCode')
-      .addSelect('user.resetPasswordExpiresAt')
-      .where('user.email = :email', { email: sanitized.email })
-      .getOne();
-
-    if (!user || user.resetPasswordCode !== code) {
-      throw new AppError('Código inválido ou e-mail não encontrado', HTTP_STATUS.BAD_REQUEST);
-    }
-
-    if (user.resetPasswordExpiresAt && user.resetPasswordExpiresAt < new Date()) {
-      throw new AppError('Código expirado', HTTP_STATUS.BAD_REQUEST);
-    }
-
+    await this.checkResetCode(email, code);
     return true;
   }
 
@@ -282,30 +277,59 @@ export class UserService {
    * Redefine a senha do usuário usando o código de verificação
    */
   async resetPassword(email: string, code: string, password: PasswordVO): Promise<void> {
-    const sanitized = sanitizeUserData({ email });
-    const user = await this.userRepository
-      .createQueryBuilder('user')
-      .addSelect('user.resetPasswordCode')
-      .addSelect('user.resetPasswordExpiresAt')
-      .where('user.email = :email', { email: sanitized.email })
-      .getOne();
+    const user = await this.checkResetCode(email, code);
+    const passwordHash = await bcrypt.hash(password.toString(), SECURITY.BCRYPT_SALT_ROUNDS);
 
-    if (!user || user.resetPasswordCode !== code) {
-      throw new AppError('Código inválido ou e-mail não encontrado', HTTP_STATUS.BAD_REQUEST);
+    // Troca a senha e consome o código numa só operação: ele vale uma única vez
+    const result = await this.userRepository.update(
+      { id: user.id, resetPasswordCode: code },
+      {
+        passwordHash,
+        // undefined seria ignorado pelo TypeORM e o código continuaria válido
+        resetPasswordCode: () => 'NULL',
+        resetPasswordExpiresAt: () => 'NULL',
+        resetPasswordAttempts: 0,
+      },
+    );
+
+    if (!result.affected) {
+      throw new AppError(INVALID_RESET_CODE, HTTP_STATUS.BAD_REQUEST);
     }
+  }
+
+  private async checkResetCode(email: string, code: string): Promise<User> {
+    const sanitized = sanitizeUserData({ email });
+    const where = { email: sanitized.email };
+
+    // A tentativa é reservada no banco antes de comparar, para o limite valer entre instâncias
+    // e requisições simultâneas
+    const claimed = await this.userRepository.increment(
+      { ...where, resetPasswordAttempts: LessThan(SECURITY.MAX_CODE_ATTEMPTS) },
+      'resetPasswordAttempts',
+      1,
+    );
+
+    const user = claimed.affected
+      ? await this.userRepository
+          .createQueryBuilder('user')
+          .addSelect('user.resetPasswordCode')
+          .addSelect('user.resetPasswordExpiresAt')
+          .where('user.email = :email', where)
+          .getOne()
+      : null;
+
+    if (!user?.resetPasswordCode || !secureCompare(code, user.resetPasswordCode)) {
+      throw new AppError(INVALID_RESET_CODE, HTTP_STATUS.BAD_REQUEST);
+    }
+
+    // Acerto não gasta tentativa
+    await this.userRepository.decrement(where, 'resetPasswordAttempts', 1);
 
     if (user.resetPasswordExpiresAt && user.resetPasswordExpiresAt < new Date()) {
       throw new AppError('Código expirado', HTTP_STATUS.BAD_REQUEST);
     }
 
-    // Hash da nova senha
-    user.passwordHash = await bcrypt.hash(password.toString(), SECURITY.BCRYPT_SALT_ROUNDS);
-
-    // Limpa os campos de reset
-    user.resetPasswordCode = undefined;
-    user.resetPasswordExpiresAt = undefined;
-
-    await this.userRepository.save(user);
+    return user;
   }
 
   /**
@@ -327,7 +351,7 @@ export class UserService {
     const sanitized = sanitizeUserData({ email });
 
     // Gera código de 6 dígitos
-    const code = Math.floor(100000 + Math.random() * 900000).toString();
+    const code = generateCode();
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 minutos
 
     // Salva ou atualiza a verificação pendente
@@ -339,6 +363,7 @@ export class UserService {
       verification.code = code;
       verification.expiresAt = expiresAt;
       verification.isVerified = false;
+      verification.attempts = 0;
     } else {
       verification = this.emailVerificationRepository.create({
         email: sanitized.email,
@@ -359,24 +384,39 @@ export class UserService {
    */
   async verifyEmailCode(email: string, code: string): Promise<{ verified: boolean }> {
     const sanitized = sanitizeUserData({ email });
-    const verification = await this.emailVerificationRepository.findOneBy({
-      email: sanitized.email,
-    });
+    const where = { email: sanitized.email };
+
+    // A tentativa é reservada no banco antes de comparar (ver checkResetCode)
+    const claimed = await this.emailVerificationRepository.increment(
+      { ...where, attempts: LessThan(SECURITY.MAX_CODE_ATTEMPTS) },
+      'attempts',
+      1,
+    );
+    const verification = await this.emailVerificationRepository.findOneBy(where);
 
     if (!verification) {
       throw new AppError('Nenhuma verificação pendente para este e-mail', HTTP_STATUS.NOT_FOUND);
     }
 
-    if (verification.code !== code) {
+    if (!claimed.affected) {
+      throw new AppError(
+        'Muitas tentativas com este código. Peça um novo.',
+        HTTP_STATUS.TOO_MANY_REQUESTS,
+      );
+    }
+
+    if (!secureCompare(code, verification.code)) {
       throw new AppError('Código de verificação incorreto', HTTP_STATUS.BAD_REQUEST);
     }
+
+    // Acerto não gasta tentativa
+    await this.emailVerificationRepository.decrement(where, 'attempts', 1);
 
     if (verification.expiresAt < new Date()) {
       throw new AppError('Este código já expirou. Peça um novo.', HTTP_STATUS.BAD_REQUEST);
     }
 
-    verification.isVerified = true;
-    await this.emailVerificationRepository.save(verification);
+    await this.emailVerificationRepository.update(where, { isVerified: true });
 
     return { verified: true };
   }

@@ -43,6 +43,10 @@ export class User {
   @Column({ name: 'reset_password_expires_at', nullable: true, select: false })
   resetPasswordExpiresAt?: Date;
 
+  // Erros acumulados no código atual
+  @Column({ name: 'reset_password_attempts', default: 0, select: false })
+  resetPasswordAttempts?: number;
+
   /**
    * Método toJSON para sanitizar a saída automática da API.
    * Mascara dados sensíveis antes de enviar ao frontend.
@@ -52,6 +56,7 @@ export class User {
       passwordHash: _passwordHash,
       resetPasswordCode: _resetPasswordCode,
       resetPasswordExpiresAt: _resetPasswordExpiresAt,
+      resetPasswordAttempts: _resetPasswordAttempts,
       ...user
     } = this;
     return user;

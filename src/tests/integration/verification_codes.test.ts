@@ -1,0 +1,154 @@
+import { TestDataSource } from '../test-data-source';
+jest.mock('../../data-source', () => ({
+  AppDataSource: TestDataSource,
+}));
+
+import crypto from 'crypto';
+import { container } from 'tsyringe';
+import { UserService } from '../../api/services/UserService';
+import { EmailService } from '../../api/services/EmailService';
+import { User } from '../../api/entities/User';
+import { EmailVerification } from '../../api/entities/EmailVerification';
+import { Password } from '../../api/domain/value-objects/Password';
+
+const NEW_PASSWORD = new Password('NovaSenha123!');
+
+describe('códigos de 6 dígitos', () => {
+  let service: UserService;
+  let sent: string[];
+  let seq = 0;
+
+  const wrong = (code: string) => (code === '111111' ? '222222' : '111111');
+
+  const fail = async (attempt: () => Promise<unknown>, times: number) => {
+    for (let i = 0; i < times; i++) await expect(attempt()).rejects.toThrow();
+  };
+
+  beforeAll(() => {
+    const emails = container.resolve(EmailService);
+    jest.spyOn(emails, 'sendEmailVerificationEmail').mockImplementation(async (_to, code) => {
+      sent.push(code);
+    });
+    jest.spyOn(emails, 'sendPasswordResetEmail').mockImplementation(async (_to, _name, code) => {
+      sent.push(code);
+    });
+    container.registerInstance(EmailService, emails);
+    service = container.resolve(UserService);
+  });
+
+  beforeEach(() => (sent = []));
+
+  describe('verificação de e-mail', () => {
+    const request = async (email = `verifica${++seq}@example.com`) => {
+      await service.requestEmailVerification(email);
+      return { email, code: sent[sent.length - 1] };
+    };
+
+    it('ainda aceita o código certo depois de 4 erros', async () => {
+      const { email, code } = await request();
+      await fail(() => service.verifyEmailCode(email, wrong(code)), 4);
+
+      await expect(service.verifyEmailCode(email, code)).resolves.toEqual({ verified: true });
+    });
+
+    it('depois de 5 erros recusa até o código certo', async () => {
+      const { email, code } = await request();
+      await fail(() => service.verifyEmailCode(email, wrong(code)), 5);
+
+      await expect(service.verifyEmailCode(email, code)).rejects.toMatchObject({
+        statusCode: 429,
+      });
+      const saved = await TestDataSource.getRepository(EmailVerification).findOneByOrFail({
+        email,
+      });
+      expect(saved.isVerified).toBe(false);
+    });
+
+    it('um código novo zera o contador', async () => {
+      const first = await request();
+      await fail(() => service.verifyEmailCode(first.email, wrong(first.code)), 5);
+
+      const { code } = await request(first.email);
+
+      await expect(service.verifyEmailCode(first.email, code)).resolves.toEqual({
+        verified: true,
+      });
+    });
+
+    it('tentativas simultâneas não passam do limite', async () => {
+      const { email, code } = await request();
+
+      await Promise.allSettled(
+        Array.from({ length: 20 }, () => service.verifyEmailCode(email, wrong(code))),
+      );
+
+      const [row] = await TestDataSource.query(
+        'SELECT attempts FROM email_verifications WHERE email = $1',
+        [email],
+      );
+      expect(row.attempts).toBe(5);
+    });
+  });
+
+  describe('recuperação de senha', () => {
+    const request = async (email?: string) => {
+      if (!email) {
+        email = `senha${++seq}@example.com`;
+        await TestDataSource.getRepository(User).save({
+          name: 'Teste',
+          email,
+          passwordHash: 'hash-ficticio',
+        });
+      }
+      await service.forgotPassword(email);
+      return { email, code: sent[sent.length - 1] };
+    };
+
+    it('depois de 5 erros recusa até o código certo, nas duas rotas', async () => {
+      const { email, code } = await request();
+      await fail(() => service.verifyCode(email, wrong(code)), 3);
+      await fail(() => service.resetPassword(email, wrong(code), NEW_PASSWORD), 2);
+
+      await expect(service.verifyCode(email, code)).rejects.toThrow('Código inválido');
+      await expect(service.resetPassword(email, code, NEW_PASSWORD)).rejects.toThrow(
+        'Código inválido',
+      );
+    });
+
+    it('acertos não gastam tentativas', async () => {
+      const { email, code } = await request();
+      await fail(() => service.verifyCode(email, wrong(code)), 4);
+
+      await expect(service.verifyCode(email, code)).resolves.toBe(true);
+      await expect(service.resetPassword(email, code, NEW_PASSWORD)).resolves.toBeUndefined();
+    });
+
+    it('um código novo zera o contador', async () => {
+      const first = await request();
+      await fail(() => service.verifyCode(first.email, wrong(first.code)), 5);
+
+      const { code } = await request(first.email);
+
+      await expect(service.verifyCode(first.email, code)).resolves.toBe(true);
+    });
+
+    it('o código não vale mais depois de trocar a senha', async () => {
+      const { email, code } = await request();
+      await service.resetPassword(email, code, NEW_PASSWORD);
+
+      await expect(service.resetPassword(email, code, NEW_PASSWORD)).rejects.toThrow(
+        'Código inválido',
+      );
+    });
+  });
+
+  it('gera os códigos com crypto.randomInt', async () => {
+    const randomInt = jest.spyOn(crypto, 'randomInt');
+
+    await service.requestEmailVerification(`aleatorio${++seq}@example.com`);
+
+    expect(randomInt).toHaveBeenCalledWith(100000, 1000000);
+    expect(sent[0]).toMatch(/^\d{6}$/);
+    randomInt.mockRestore();
+  });
+});
