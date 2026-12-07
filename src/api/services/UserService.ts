@@ -1,4 +1,4 @@
-import { LessThan } from 'typeorm';
+import { LessThan, MoreThan } from 'typeorm';
 import { AppDataSource } from '../../data-source';
 import { User } from '../entities/User';
 import { EmailVerification } from '../entities/EmailVerification';
@@ -323,7 +323,11 @@ export class UserService {
     }
 
     // Acerto não gasta tentativa
-    await this.userRepository.decrement(where, 'resetPasswordAttempts', 1);
+    await this.userRepository.decrement(
+      { ...where, resetPasswordAttempts: MoreThan(0) },
+      'resetPasswordAttempts',
+      1,
+    );
 
     if (user.resetPasswordExpiresAt && user.resetPasswordExpiresAt < new Date()) {
       throw new AppError('Código expirado', HTTP_STATUS.BAD_REQUEST);
@@ -410,7 +414,11 @@ export class UserService {
     }
 
     // Acerto não gasta tentativa
-    await this.emailVerificationRepository.decrement(where, 'attempts', 1);
+    await this.emailVerificationRepository.decrement(
+      { ...where, attempts: MoreThan(0) },
+      'attempts',
+      1,
+    );
 
     if (verification.expiresAt < new Date()) {
       throw new AppError('Este código já expirou. Peça um novo.', HTTP_STATUS.BAD_REQUEST);

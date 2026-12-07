@@ -13,8 +13,10 @@ export const SECURITY = {
   /** Tempo de expiração do token JWT */
   JWT_EXPIRATION: '1d',
 
-  /** Tamanho mínimo da senha do usuário */
+  /** Erros permitidos em cada código de verificação de 6 dígitos */
   MAX_CODE_ATTEMPTS: 5,
+
+  /** Tamanho mínimo da senha do usuário */
   MIN_PASSWORD_LENGTH: 6,
 
   /** Tamanho mínimo do JWT_SECRET */

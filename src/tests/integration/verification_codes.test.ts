@@ -75,6 +75,21 @@ describe('códigos de 6 dígitos', () => {
       });
     });
 
+    it('o contador não fica negativo se um código novo o zerar no meio do acerto', async () => {
+      const { email, code } = await request();
+      const repository = TestDataSource.getRepository(EmailVerification);
+      const find = repository.findOneBy.bind(repository);
+      const spy = jest.spyOn(repository, 'findOneBy').mockImplementationOnce(async (where) => {
+        await repository.update({ email }, { attempts: 0 });
+        return find(where);
+      });
+
+      await service.verifyEmailCode(email, code);
+      spy.mockRestore();
+
+      expect((await repository.findOneByOrFail({ email })).attempts).toBe(0);
+    });
+
     it('tentativas simultâneas não passam do limite', async () => {
       const { email, code } = await request();
 
@@ -130,6 +145,17 @@ describe('códigos de 6 dígitos', () => {
       const { code } = await request(first.email);
 
       await expect(service.verifyCode(first.email, code)).resolves.toBe(true);
+    });
+
+    it('duas trocas simultâneas com o mesmo código: só uma vence', async () => {
+      const { email, code } = await request();
+
+      const results = await Promise.allSettled([
+        service.resetPassword(email, code, NEW_PASSWORD),
+        service.resetPassword(email, code, NEW_PASSWORD),
+      ]);
+
+      expect(results.map((result) => result.status).sort()).toEqual(['fulfilled', 'rejected']);
     });
 
     it('o código não vale mais depois de trocar a senha', async () => {
