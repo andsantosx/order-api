@@ -1,12 +1,11 @@
 -- Executar como postgres. Agenda os 3 jobs (a cada 30 min) chamando a API por HTTP.
 -- URL e segredos ficam em order_internal.cron_settings (gravados via psql a partir do
--- Keychain, nunca neste arquivo): api_base_url, cron_secret e, só em prévia, vercel_bypass.
+-- Keychain, nunca neste arquivo; durante a gravação dar UPDATE/INSERT temporário a order_api e revogar em seguida): api_base_url, cron_secret e, só em prévia, vercel_bypass.
 -- pg_net não faz retentativa; pg_cron não sobrepõe execuções do mesmo job, e cada job leva
 -- milissegundos, então não há duas chamadas do mesmo job ao mesmo tempo.
 CREATE EXTENSION IF NOT EXISTS pg_cron;
 CREATE EXTENSION IF NOT EXISTS pg_net WITH SCHEMA extensions;
 
-SET ROLE order_api;
 CREATE TABLE IF NOT EXISTS order_internal.cron_settings (
   key text PRIMARY KEY CHECK (key IN ('api_base_url', 'cron_secret', 'vercel_bypass')),
   value text NOT NULL,
@@ -14,10 +13,7 @@ CREATE TABLE IF NOT EXISTS order_internal.cron_settings (
 );
 ALTER TABLE order_internal.cron_settings ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON order_internal.cron_settings FROM PUBLIC, anon, authenticated;
-GRANT USAGE ON SCHEMA order_internal TO postgres;
-GRANT SELECT ON order_internal.cron_settings TO postgres;
-CREATE POLICY cron_settings_postgres_read ON order_internal.cron_settings FOR SELECT TO postgres USING (true);
-RESET ROLE;
+REVOKE ALL ON order_internal.cron_settings FROM order_api;
 
 CREATE OR REPLACE FUNCTION order_internal.dispatch_job(p_job text)
 RETURNS bigint LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $fn$

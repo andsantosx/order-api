@@ -7,5 +7,6 @@ GRANT USAGE, CREATE ON SCHEMA public TO order_api;
 GRANT USAGE ON SCHEMA extensions TO order_api;
 ALTER ROLE order_api SET search_path = public, extensions;
 ALTER ROLE order_api SET statement_timeout = '30s';
-CREATE SCHEMA IF NOT EXISTS order_internal AUTHORIZATION order_api;
-REVOKE ALL ON SCHEMA order_internal FROM PUBLIC;
+-- order_internal é do postgres: o pg_cron roda como postgres e order_api não pode tocar nele.
+CREATE SCHEMA IF NOT EXISTS order_internal;
+REVOKE ALL ON SCHEMA order_internal FROM PUBLIC, order_api;
