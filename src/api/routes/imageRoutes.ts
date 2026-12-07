@@ -14,12 +14,12 @@ const imageController = container.resolve(ImageController);
 /**
  * Configuração do multer: armazena o arquivo em memória (Buffer)
  * para repassar diretamente ao ImgBB sem salvar em disco.
- * Limite: 32MB (conta gratuita ImgBB).
+ * Limite: 4MB. A Vercel recusa corpos acima de 4,5MB antes de a API responder.
  */
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: {
-    fileSize: 32 * 1024 * 1024, // 32MB
+    fileSize: 4 * 1024 * 1024, // 4MB
     files: 1,
   },
   fileFilter: (_req, file, cb) => {

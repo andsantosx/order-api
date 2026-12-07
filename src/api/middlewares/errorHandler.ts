@@ -1,10 +1,12 @@
 import { Request, Response, NextFunction } from 'express';
 import { ZodError } from 'zod';
+import { MulterError } from 'multer';
 import { QueryFailedError } from 'typeorm';
 import { log } from '../../config/logger';
 import { PostgresQueryError } from '../../types/system';
 import { isProduction } from '../../config/env';
 import { PaymentException } from '../exceptions/PaymentException';
+import { HTTP_STATUS } from '../../constants';
 
 /**
  * Sanitiza o body da requisição removendo campos sensíveis antes de logar
@@ -99,6 +101,14 @@ export const errorHandler = (err: Error, req: Request, res: Response, _next: Nex
       status: 'error',
       message: err.message,
       code: err.code,
+    });
+  }
+
+  // Upload acima do limite do multer
+  if (err instanceof MulterError && err.code === 'LIMIT_FILE_SIZE') {
+    return res.status(HTTP_STATUS.PAYLOAD_TOO_LARGE).json({
+      status: 'error',
+      message: 'Imagem muito grande. O limite é de 4 MB.',
     });
   }
 
