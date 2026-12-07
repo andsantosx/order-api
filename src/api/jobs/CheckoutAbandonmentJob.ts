@@ -31,7 +31,9 @@ export class CheckoutAbandonmentJob {
     // Definição dos thresholds de tempo:
     // Pedidos PENDING/PROCESSING criados há mais de env.CHECKOUT_ABANDONMENT_HOURS horas (padrão: 1h) e menos de 6 horas
     const now = new Date();
-    const checkoutThreshold = new Date(now.getTime() - env.CHECKOUT_ABANDONMENT_HOURS * 60 * 60 * 1000);
+    const checkoutThreshold = new Date(
+      now.getTime() - env.CHECKOUT_ABANDONMENT_HOURS * 60 * 60 * 1000,
+    );
     const sixHoursAgo = new Date(now.getTime() - 6 * 60 * 60 * 1000);
 
     try {
@@ -62,7 +64,9 @@ export class CheckoutAbandonmentJob {
         return;
       }
 
-      log.info(`[CheckoutAbandonmentJob] Analisando abandono de checkout para ${pendingOrders.length} pedidos.`);
+      log.info(
+        `[CheckoutAbandonmentJob] Analisando abandono de checkout para ${pendingOrders.length} pedidos.`,
+      );
 
       let count = 0;
       for (const order of pendingOrders) {
@@ -110,13 +114,18 @@ export class CheckoutAbandonmentJob {
 
           count++;
         } catch (error: unknown) {
-          log.error(`[CheckoutAbandonmentJob] Falha ao processar checkout abandonado do pedido ${order.id}:`, {
-            error: error instanceof Error ? error.message : 'Unknown error',
-          });
+          log.error(
+            `[CheckoutAbandonmentJob] Falha ao processar checkout abandonado do pedido ${order.id}:`,
+            {
+              error: error instanceof Error ? error.message : 'Unknown error',
+            },
+          );
         }
       }
 
-      log.info(`[CheckoutAbandonmentJob] Finalizado. ${count} usuários foram notificados por checkout pendente.`);
+      log.info(
+        `[CheckoutAbandonmentJob] Finalizado. ${count} usuários foram notificados por checkout pendente.`,
+      );
     } catch (error: unknown) {
       log.error('[CheckoutAbandonmentJob] Erro inesperado na rotina de abandono de checkout:', {
         error: error instanceof Error ? error.message : 'Unknown error',

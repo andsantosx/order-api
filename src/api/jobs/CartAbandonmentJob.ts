@@ -34,7 +34,9 @@ export class CartAbandonmentJob {
     // Definição dos thresholds de tempo:
     // Abandonado há mais de env.CART_ABANDONMENT_HOURS horas (padrão: 2h) e menos de 24 horas
     const now = new Date();
-    const abandonmentThreshold = new Date(now.getTime() - env.CART_ABANDONMENT_HOURS * 60 * 60 * 1000);
+    const abandonmentThreshold = new Date(
+      now.getTime() - env.CART_ABANDONMENT_HOURS * 60 * 60 * 1000,
+    );
     const twentyFourHoursAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
 
     try {
@@ -53,7 +55,9 @@ export class CartAbandonmentJob {
 
       // Filtra usuários únicos
       const userIds = [...new Set(recentCartItems.map((item) => item.userId))];
-      log.info(`[CartAbandonmentJob] Analisando abandono de carrinho para ${userIds.length} usuários.`);
+      log.info(
+        `[CartAbandonmentJob] Analisando abandono de carrinho para ${userIds.length} usuários.`,
+      );
 
       let count = 0;
       for (const userId of userIds) {
@@ -119,13 +123,18 @@ export class CartAbandonmentJob {
 
           count++;
         } catch (error: unknown) {
-          log.error(`[CartAbandonmentJob] Falha ao processar carrinho abandonado do usuário ${userId}:`, {
-            error: error instanceof Error ? error.message : 'Unknown error',
-          });
+          log.error(
+            `[CartAbandonmentJob] Falha ao processar carrinho abandonado do usuário ${userId}:`,
+            {
+              error: error instanceof Error ? error.message : 'Unknown error',
+            },
+          );
         }
       }
 
-      log.info(`[CartAbandonmentJob] Finalizado. ${count} usuários foram notificados por carrinho abandonado.`);
+      log.info(
+        `[CartAbandonmentJob] Finalizado. ${count} usuários foram notificados por carrinho abandonado.`,
+      );
     } catch (error: unknown) {
       log.error('[CartAbandonmentJob] Erro inesperado na rotina de abandono de carrinho:', {
         error: error instanceof Error ? error.message : 'Unknown error',

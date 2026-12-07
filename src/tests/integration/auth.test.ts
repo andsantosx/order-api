@@ -46,7 +46,7 @@ describe('Auth Integration', () => {
 
     if (response.status !== 200) console.error('Login Error:', response.body);
     expect(response.status).toBe(200);
-    
+
     const cookies = response.headers['set-cookie'];
     expect(cookies).toBeDefined();
     expect(Array.isArray(cookies)).toBe(true);

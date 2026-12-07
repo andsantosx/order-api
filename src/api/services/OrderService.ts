@@ -576,8 +576,15 @@ export class OrderService {
         }
 
         // Regra de negócios: limite global de usos
-        if (coupon.maxUsesGlobal !== null && coupon.maxUsesGlobal !== undefined && coupon.usedCount >= coupon.maxUsesGlobal) {
-          throw new AppError('Este cupom atingiu o limite máximo de usos permitido', HTTP_STATUS.BAD_REQUEST);
+        if (
+          coupon.maxUsesGlobal !== null &&
+          coupon.maxUsesGlobal !== undefined &&
+          coupon.usedCount >= coupon.maxUsesGlobal
+        ) {
+          throw new AppError(
+            'Este cupom atingiu o limite máximo de usos permitido',
+            HTTP_STATUS.BAD_REQUEST,
+          );
         }
 
         // Regra de negócios: mínimo de itens
@@ -590,7 +597,11 @@ export class OrderService {
         }
 
         // Regra de negócios: subtotal mínimo do pedido
-        if (coupon.minOrderValueCents !== null && coupon.minOrderValueCents !== undefined && subtotal < coupon.minOrderValueCents) {
+        if (
+          coupon.minOrderValueCents !== null &&
+          coupon.minOrderValueCents !== undefined &&
+          subtotal < coupon.minOrderValueCents
+        ) {
           const minValFormatted = (coupon.minOrderValueCents / 100).toLocaleString('pt-BR', {
             style: 'currency',
             currency: 'BRL',
@@ -610,7 +621,10 @@ export class OrderService {
             },
           });
           if (existingOrder) {
-            throw new AppError('Este cupom é exclusivo para a primeira compra', HTTP_STATUS.BAD_REQUEST);
+            throw new AppError(
+              'Este cupom é exclusivo para a primeira compra',
+              HTTP_STATUS.BAD_REQUEST,
+            );
           }
         }
 

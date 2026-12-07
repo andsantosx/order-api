@@ -64,7 +64,9 @@ export class EmailService {
     if (url.startsWith('http://') || url.startsWith('https://')) {
       return url;
     }
-    const baseUrl = env.FRONTEND_URL.endsWith('/') ? env.FRONTEND_URL.slice(0, -1) : env.FRONTEND_URL;
+    const baseUrl = env.FRONTEND_URL.endsWith('/')
+      ? env.FRONTEND_URL.slice(0, -1)
+      : env.FRONTEND_URL;
     const path = url.startsWith('/') ? url : `/${url}`;
     return `${baseUrl}${path}`;
   }
@@ -349,8 +351,10 @@ export class EmailService {
     const sumItems =
       items?.reduce((acc, item) => acc + (item.unitPrice || 0) * item.quantity, 0) || 0;
     const totalDiscount = sumItems > totalAmount ? sumItems - totalAmount : 0;
-    const actualCouponDiscount = discountAmount && discountAmount > 0 ? Math.min(discountAmount, totalDiscount) : 0;
-    const promoDiscount = totalDiscount > actualCouponDiscount ? totalDiscount - actualCouponDiscount : 0;
+    const actualCouponDiscount =
+      discountAmount && discountAmount > 0 ? Math.min(discountAmount, totalDiscount) : 0;
+    const promoDiscount =
+      totalDiscount > actualCouponDiscount ? totalDiscount - actualCouponDiscount : 0;
 
     let priceDetailsHtml = `
       <table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin-top: 15px; padding: 15px; background-color: #FAFAFA; border: 1px solid #EEE; border-radius: 8px;">
@@ -432,8 +436,12 @@ export class EmailService {
     const sumItems =
       order.items?.reduce((acc, item) => acc + (item.unitPrice || 0) * item.quantity, 0) || 0;
     const totalDiscount = sumItems > order.totalAmount ? sumItems - order.totalAmount : 0;
-    const actualCouponDiscount = order.discountAmount && order.discountAmount > 0 ? Math.min(order.discountAmount, totalDiscount) : 0;
-    const promoDiscount = totalDiscount > actualCouponDiscount ? totalDiscount - actualCouponDiscount : 0;
+    const actualCouponDiscount =
+      order.discountAmount && order.discountAmount > 0
+        ? Math.min(order.discountAmount, totalDiscount)
+        : 0;
+    const promoDiscount =
+      totalDiscount > actualCouponDiscount ? totalDiscount - actualCouponDiscount : 0;
 
     let priceDetailsHtml = `
       <table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin-bottom: 15px;">
@@ -549,8 +557,10 @@ export class EmailService {
     const sumItems =
       items?.reduce((acc, item) => acc + (item.unitPrice || 0) * item.quantity, 0) || 0;
     const totalDiscount = sumItems > totalAmount ? sumItems - totalAmount : 0;
-    const actualCouponDiscount = discountAmount && discountAmount > 0 ? Math.min(discountAmount, totalDiscount) : 0;
-    const promoDiscount = totalDiscount > actualCouponDiscount ? totalDiscount - actualCouponDiscount : 0;
+    const actualCouponDiscount =
+      discountAmount && discountAmount > 0 ? Math.min(discountAmount, totalDiscount) : 0;
+    const promoDiscount =
+      totalDiscount > actualCouponDiscount ? totalDiscount - actualCouponDiscount : 0;
 
     let priceDetailsHtml = `
       <table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin-top: 15px; padding: 15px; background-color: #FAFAFA; border: 1px solid #EEE; border-radius: 8px;">
@@ -953,7 +963,13 @@ export class EmailService {
   /**
    * Envia e-mail notificando sobre um novo produto na loja.
    */
-  async sendNewProductEmail(to: string, name: string, productName: string, productUrl: string, customContent?: string): Promise<void> {
+  async sendNewProductEmail(
+    to: string,
+    name: string,
+    productName: string,
+    productUrl: string,
+    customContent?: string,
+  ): Promise<void> {
     const title = `Novidade na Loja: <span style="color: #4A3B63;">${productName}</span>`;
     const formattedUrl = this.formatAbsoluteUrl(productUrl) || `${env.FRONTEND_URL}/shop`;
     const content = `
@@ -961,7 +977,9 @@ export class EmailService {
       ${customContent || `Acabamos de adicionar um novo produto exclusivo ao nosso catálogo! <strong>${productName}</strong> já está disponível em nosso site com estoque limitado.`}<br><br>
       Seja um dos primeiros a garantir essa novidade clicando no botão abaixo.
     `;
-    const text = customContent ? customContent.replace(/<[^>]*>/g, '') : `Olá ${name}, novidade na Order! Conheça o novo produto ${productName}: ${formattedUrl}`;
+    const text = customContent
+      ? customContent.replace(/<[^>]*>/g, '')
+      : `Olá ${name}, novidade na Order! Conheça o novo produto ${productName}: ${formattedUrl}`;
     await this.send(
       to,
       name,
@@ -974,7 +992,13 @@ export class EmailService {
   /**
    * Envia e-mail notificando sobre uma nova categoria.
    */
-  async sendNewCategoryEmail(to: string, name: string, categoryName: string, categoryUrl: string, customContent?: string): Promise<void> {
+  async sendNewCategoryEmail(
+    to: string,
+    name: string,
+    categoryName: string,
+    categoryUrl: string,
+    customContent?: string,
+  ): Promise<void> {
     const title = `Nova Categoria: <span style="color: #4A3B63;">${categoryName}</span>`;
     const formattedUrl = this.formatAbsoluteUrl(categoryUrl) || `${env.FRONTEND_URL}/shop`;
     const content = `
@@ -982,7 +1006,9 @@ export class EmailService {
       ${customContent || `Acabamos de lançar a categoria <strong>${categoryName}</strong> em nossa loja, repleta de opções incríveis selecionadas especialmente para você.`}<br><br>
       Explore a nova coleção agora mesmo no link abaixo.
     `;
-    const text = customContent ? customContent.replace(/<[^>]*>/g, '') : `Olá ${name}, nova categoria lançada na Order: ${categoryName}. Explore: ${formattedUrl}`;
+    const text = customContent
+      ? customContent.replace(/<[^>]*>/g, '')
+      : `Olá ${name}, nova categoria lançada na Order: ${categoryName}. Explore: ${formattedUrl}`;
     await this.send(
       to,
       name,
@@ -1020,4 +1046,3 @@ export class EmailService {
     );
   }
 }
-

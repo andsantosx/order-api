@@ -19,6 +19,7 @@ export default [
     languageOptions: {
       globals: {
         process: "readonly",
+        console: "readonly",
         beforeAll: "readonly",
         afterAll: "readonly",
         beforeEach: "readonly",

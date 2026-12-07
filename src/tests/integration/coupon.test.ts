@@ -207,7 +207,13 @@ describe('Coupon Integration', () => {
     const createRes = await request(app)
       .post('/api/coupons')
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ code: inactiveCode, discountPercentage: 50, maxUsesPerUser: 5, minItems: 2, isActive: false });
+      .send({
+        code: inactiveCode,
+        discountPercentage: 50,
+        maxUsesPerUser: 5,
+        minItems: 2,
+        isActive: false,
+      });
 
     expect(createRes.status).toBe(201);
     expect(createRes.body.isActive).toBe(false);
@@ -315,7 +321,13 @@ describe('Coupon Integration', () => {
     const createRes = await request(app)
       .post('/api/coupons')
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ code: minValCode, discountPercentage: 10, maxUsesPerUser: 2, minItems: 1, minOrderValueCents: 15000 }); // R$ 150,00
+      .send({
+        code: minValCode,
+        discountPercentage: 10,
+        maxUsesPerUser: 2,
+        minItems: 1,
+        minOrderValueCents: 15000,
+      }); // R$ 150,00
 
     expect(createRes.status).toBe(201);
 
@@ -325,7 +337,9 @@ describe('Coupon Integration', () => {
       .query({ code: minValCode, itemCount: 1, subtotalCents: 10000 });
 
     expect(validateRes1.status).toBe(400);
-    expect(validateRes1.body.message).toContain('Este cupom só é válido para compras acima de R$ 150,00');
+    expect(validateRes1.body.message).toContain(
+      'Este cupom só é válido para compras acima de R$ 150,00',
+    );
 
     // Validar com valor igual ou acima do mínimo (R$ 200,00 = 20000 centavos)
     const validateRes2 = await request(app)
@@ -345,7 +359,13 @@ describe('Coupon Integration', () => {
     const createRes = await request(app)
       .post('/api/coupons')
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ code: maxDiscountCode, discountPercentage: 50, maxUsesPerUser: 2, minItems: 1, maxDiscountCents: 3000 });
+      .send({
+        code: maxDiscountCode,
+        discountPercentage: 50,
+        maxUsesPerUser: 2,
+        minItems: 1,
+        maxDiscountCents: 3000,
+      });
 
     expect(createRes.status).toBe(201);
 
@@ -384,7 +404,13 @@ describe('Coupon Integration', () => {
     const createRes = await request(app)
       .post('/api/coupons')
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ code: firstOrderCode, discountPercentage: 10, maxUsesPerUser: 1, minItems: 1, firstOrderOnly: true });
+      .send({
+        code: firstOrderCode,
+        discountPercentage: 10,
+        maxUsesPerUser: 1,
+        minItems: 1,
+        firstOrderOnly: true,
+      });
 
     expect(createRes.status).toBe(201);
 
@@ -433,7 +459,13 @@ describe('Coupon Integration', () => {
     const createRes = await request(app)
       .post('/api/coupons')
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ code: globalLimitCode, discountPercentage: 10, maxUsesPerUser: 1, minItems: 1, maxUsesGlobal: 1 });
+      .send({
+        code: globalLimitCode,
+        discountPercentage: 10,
+        maxUsesPerUser: 1,
+        minItems: 1,
+        maxUsesGlobal: 1,
+      });
 
     expect(createRes.status).toBe(201);
 

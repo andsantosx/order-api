@@ -17,7 +17,12 @@ const couponController = container.resolve(CouponController);
 
 // Rota pública para validação de cupom no carrinho/checkout
 // optionalAuthMiddleware: se o usuário estiver logado, verifica o limite por usuário
-router.get('/validate', optionalAuthMiddleware, validate(validateCouponSchema), couponController.validate.bind(couponController));
+router.get(
+  '/validate',
+  optionalAuthMiddleware,
+  validate(validateCouponSchema),
+  couponController.validate.bind(couponController),
+);
 
 // Rotas do painel admin (todas requerem autenticação de admin e são auditadas)
 router.get('/', authMiddleware, adminMiddleware, couponController.getAll.bind(couponController));

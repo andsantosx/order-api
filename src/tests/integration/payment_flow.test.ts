@@ -94,7 +94,9 @@ describe('Payment Flow Integration (Mercado Pago)', () => {
       .send({
         items: [
           {
-            productId: (await TestDataSource.getRepository('Product').findOneBy({ name: 'Test Product' }))?.id,
+            productId: (
+              await TestDataSource.getRepository('Product').findOneBy({ name: 'Test Product' })
+            )?.id,
             quantity: 1,
             size: 'M',
           },

@@ -29,7 +29,6 @@ import couponRoutes from './api/routes/couponRoutes';
 import cartRoutes from './api/routes/cartRoutes';
 import notificationRoutes from './api/routes/notificationRoutes';
 
-
 // Carrega variáveis de ambiente
 dotenv.config();
 
@@ -180,7 +179,6 @@ app.use('/api/shipping', shippingRoutes);
 app.use('/api/coupons', couponRoutes);
 app.use('/api/cart', cartRoutes);
 app.use('/api/notifications', notificationRoutes);
-
 
 // ==========================================
 // 5. Tratamento de Erros e 404

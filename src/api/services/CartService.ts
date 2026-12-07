@@ -35,7 +35,9 @@ export class CartService {
    * Substitui os itens atuais do banco pela nova lista enviada pelo cliente.
    */
   async syncCart(userId: string, items: ISyncCartItem[]): Promise<CartItem[]> {
-    log.info(`[CartService] Sincronizando carrinho para o usuário ${userId}. Itens: ${items.length}`);
+    log.info(
+      `[CartService] Sincronizando carrinho para o usuário ${userId}. Itens: ${items.length}`,
+    );
 
     // Valida se os produtos existem no banco
     if (items.length > 0) {
@@ -43,8 +45,13 @@ export class CartService {
       const productsFound = await this.productRepository.findByIds(productIds);
 
       if (productsFound.length !== productIds.length) {
-        log.warn(`[CartService] Um ou mais produtos inválidos na sincronização para o usuário ${userId}`);
-        throw new AppError('Um ou mais produtos no carrinho são inválidos', HTTP_STATUS.BAD_REQUEST);
+        log.warn(
+          `[CartService] Um ou mais produtos inválidos na sincronização para o usuário ${userId}`,
+        );
+        throw new AppError(
+          'Um ou mais produtos no carrinho são inválidos',
+          HTTP_STATUS.BAD_REQUEST,
+        );
       }
     }
 

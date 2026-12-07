@@ -45,4 +45,3 @@ export const optionalAuthMiddleware = (req: Request, res: Response, next: NextFu
 
   return next();
 };
-

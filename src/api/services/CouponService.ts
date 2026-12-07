@@ -96,7 +96,10 @@ export class CouponService {
         const existing = await this.couponRepository.findOneBy({ code: uppercaseCode });
         if (existing) {
           log.warn('Tentativa de atualizar cupom com código duplicado', { code: uppercaseCode });
-          throw new AppError('Já existe outro cupom cadastrado com este código', HTTP_STATUS.BAD_REQUEST);
+          throw new AppError(
+            'Já existe outro cupom cadastrado com este código',
+            HTTP_STATUS.BAD_REQUEST,
+          );
         }
         coupon.code = uppercaseCode;
       }
@@ -218,13 +221,20 @@ export class CouponService {
     }
 
     // Regra de negócios: limite global de usos
-    if (coupon.maxUsesGlobal !== null && coupon.maxUsesGlobal !== undefined && coupon.usedCount >= coupon.maxUsesGlobal) {
+    if (
+      coupon.maxUsesGlobal !== null &&
+      coupon.maxUsesGlobal !== undefined &&
+      coupon.usedCount >= coupon.maxUsesGlobal
+    ) {
       log.warn('Validação de cupom negada: limite global atingido', {
         code: uppercaseCode,
         usedCount: coupon.usedCount,
         maxUsesGlobal: coupon.maxUsesGlobal,
       });
-      throw new AppError('Este cupom atingiu o limite máximo de usos permitido', HTTP_STATUS.BAD_REQUEST);
+      throw new AppError(
+        'Este cupom atingiu o limite máximo de usos permitido',
+        HTTP_STATUS.BAD_REQUEST,
+      );
     }
 
     // Regra de negócios: mínimo de itens configurado pelo admin no cupom
@@ -241,7 +251,12 @@ export class CouponService {
     }
 
     // Regra de negócios: subtotal mínimo do pedido
-    if (coupon.minOrderValueCents !== null && coupon.minOrderValueCents !== undefined && subtotalCents !== undefined && subtotalCents < coupon.minOrderValueCents) {
+    if (
+      coupon.minOrderValueCents !== null &&
+      coupon.minOrderValueCents !== undefined &&
+      subtotalCents !== undefined &&
+      subtotalCents < coupon.minOrderValueCents
+    ) {
       log.warn('Validação de cupom negada: valor mínimo não atingido', {
         code: uppercaseCode,
         subtotalCents,
@@ -271,7 +286,10 @@ export class CouponService {
           code: uppercaseCode,
           userId,
         });
-        throw new AppError('Este cupom é exclusivo para a primeira compra', HTTP_STATUS.BAD_REQUEST);
+        throw new AppError(
+          'Este cupom é exclusivo para a primeira compra',
+          HTTP_STATUS.BAD_REQUEST,
+        );
       }
     }
 
@@ -314,7 +332,10 @@ export class CouponService {
     }
 
     // Guest: validação básica (o limite por usuário será verificado no checkout)
-    log.info('Cupom validado com sucesso (guest)', { code: uppercaseCode, discountPercentage: coupon.discountPercentage });
+    log.info('Cupom validado com sucesso (guest)', {
+      code: uppercaseCode,
+      discountPercentage: coupon.discountPercentage,
+    });
     return {
       id: coupon.id,
       code: coupon.code,

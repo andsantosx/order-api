@@ -68,9 +68,12 @@ export class NotificationService {
           );
         }
       } catch (error) {
-        log.error(`[NotificationService] Erro ao enviar e-mail de notificação para ${user.email}:`, {
-          error: error instanceof Error ? error.message : 'Unknown error',
-        });
+        log.error(
+          `[NotificationService] Erro ao enviar e-mail de notificação para ${user.email}:`,
+          {
+            error: error instanceof Error ? error.message : 'Unknown error',
+          },
+        );
       }
     }
 
@@ -138,16 +141,18 @@ export class NotificationService {
     content: string,
     link?: string,
   ): Promise<void> {
-    log.info(`[NotificationService] Envio em lote de e-mails iniciado em segundo plano para ${users.length} usuários.`);
+    log.info(
+      `[NotificationService] Envio em lote de e-mails iniciado em segundo plano para ${users.length} usuários.`,
+    );
     const emailService = container.resolve(EmailService);
-    
+
     // Tamanho do lote e delay entre lotes para evitar sobrecarga de conexões e rate limits
     const batchSize = 10;
     const delayBetweenBatchesMs = 100;
 
     for (let i = 0; i < users.length; i += batchSize) {
       const batch = users.slice(i, i + batchSize);
-      
+
       await Promise.all(
         batch.map(async (u) => {
           try {
@@ -167,11 +172,14 @@ export class NotificationService {
               );
             }
           } catch (error) {
-            log.error(`[NotificationService] Falha ao enviar broadcast por e-mail para ${u.email}:`, {
-              error: error instanceof Error ? error.message : 'Unknown error',
-            });
+            log.error(
+              `[NotificationService] Falha ao enviar broadcast por e-mail para ${u.email}:`,
+              {
+                error: error instanceof Error ? error.message : 'Unknown error',
+              },
+            );
           }
-        })
+        }),
       );
 
       // Aguarda um pequeno intervalo entre os lotes
@@ -180,7 +188,9 @@ export class NotificationService {
       }
     }
 
-    log.info(`[NotificationService] Envio em lote de e-mails em segundo plano finalizado para ${users.length} usuários.`);
+    log.info(
+      `[NotificationService] Envio em lote de e-mails em segundo plano finalizado para ${users.length} usuários.`,
+    );
   }
 
   /**
@@ -203,7 +213,10 @@ export class NotificationService {
    * Marca uma notificação específica como lida.
    */
   async markAsRead(notificationId: string, userId: string): Promise<Notification> {
-    const notification = await this.notificationRepository.findOneBy({ id: notificationId, userId });
+    const notification = await this.notificationRepository.findOneBy({
+      id: notificationId,
+      userId,
+    });
     if (!notification) {
       throw new AppError('Notificação não encontrada', HTTP_STATUS.NOT_FOUND);
     }
@@ -217,6 +230,8 @@ export class NotificationService {
    */
   async markAllAsRead(userId: string): Promise<void> {
     await this.notificationRepository.update({ userId, isRead: false }, { isRead: true });
-    log.info(`[NotificationService] Todas as notificações marcadas como lidas para usuário ${userId}`);
+    log.info(
+      `[NotificationService] Todas as notificações marcadas como lidas para usuário ${userId}`,
+    );
   }
 }
