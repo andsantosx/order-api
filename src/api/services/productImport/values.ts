@@ -78,11 +78,14 @@ const SIZE_LIKE =
 
 export const SIZE_OPTION_NAME = /tamanho|size|talle|numera/i;
 
+/** Público do produto, que algumas lojas publicam no campo de tamanho */
+const AUDIENCE = /^(adulto|infantil|juvenil|beb[eê]|unissex|masculino|feminino|kids|adult)$/i;
+
 /** "Tamanho: M" vira "M" */
 export function normalizeSize(value: unknown): string | undefined {
   const text = typeof value === 'number' ? String(value) : cleanText(value);
   const size = text?.replace(/^(tamanho|size|talle)\s*[:-]?\s*/i, '').trim();
-  return size && size.length <= 20 ? size : undefined;
+  return size && size.length <= 20 && !AUDIENCE.test(size) ? size : undefined;
 }
 
 export function looksLikeSize(value: string): boolean {

@@ -68,6 +68,13 @@ describe('dados abertos (camada 1)', () => {
     expect(product.variants[1]).toEqual({ size: 'M', color: 'Azul', priceCents: 8990 });
   });
 
+  it('não trata o público do produto como tamanho', () => {
+    const html = `<script type="application/ld+json">
+      {"@type":"Product","name":"Camiseta","size":"Adulto"}</script>`;
+
+    expect(extractProduct(html, PAGE).sizes).toEqual([]);
+  });
+
   it('usa OpenGraph e tira o nome da loja do título', () => {
     expect(extract('opengraph.html')).toMatchObject({
       name: 'Boné Teste',
