@@ -72,6 +72,30 @@ describe('importação de produto por link', () => {
         type: 'text/html',
         body: '<meta property="og:title" content="Sem Foto"><meta property="og:image" content="/nao-existe.jpg">',
       },
+      'fornecedor.example.com/so-tags': page('&amp;lt;br&amp;gt;'),
+      // Arquivos que o sharp abriria, mas que a assinatura dos bytes recusa antes
+      'cdn.example.com/arte.svg': {
+        type: 'image/jpeg',
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><rect width="300" height="300"/></svg>',
+      },
+      'cdn.example.com/foto.avif': {
+        type: 'image/jpeg',
+        body: await sharp(photo).avif().toBuffer(),
+      },
+      'cdn.example.com/foto.heic': {
+        type: 'image/jpeg',
+        body: Buffer.from('\0\0\0\x18ftypheic\0\0\0\0mif1heic', 'latin1'),
+      },
+      'fornecedor.example.com/foto-recusada': {
+        type: 'text/html',
+        body: `<script type="application/ld+json">${JSON.stringify({
+          '@type': 'Product',
+          name: 'Camisa Foto Recusada',
+          image: ['arte.svg', 'foto.avif', 'foto.heic'].map(
+            (file) => `https://cdn.example.com/${file}`,
+          ),
+        })}</script>`,
+      },
       'fornecedor.example.com/institucional': { type: 'text/html', body: '<title>Sobre</title>' },
       'fornecedor.example.com/bloqueado': { status: 403 },
       'fornecedor.example.com/arquivo.pdf': { type: 'application/pdf', body: '%PDF' },
@@ -177,6 +201,71 @@ describe('importação de produto por link', () => {
     expect(res.body.product.images).toEqual([]);
     expect(res.body.missing).toContainEqual({ field: 'images', reason: 'image_download_failed' });
     expect(res.body.missing).toContainEqual({ field: 'price', reason: 'not_found' });
+  });
+
+  it('recusa foto SVG, AVIF e HEIC sem mandar ao ImgBB', async () => {
+    jest.mocked(uploadToImgBB).mockClear();
+
+    const res = await importUrl('https://fornecedor.example.com/foto-recusada');
+
+    expect(res.status).toBe(201);
+    expect(res.body.product.images).toEqual([]);
+    expect(res.body.missing).toContainEqual({ field: 'images', reason: 'image_download_failed' });
+    expect(network.requests).toContain('cdn.example.com/arte.svg');
+    expect(uploadToImgBB).not.toHaveBeenCalled();
+  });
+
+  it('nome feito só de tags fica vazio e entra em missing', async () => {
+    const res = await importUrl('https://fornecedor.example.com/so-tags');
+
+    expect(res.status).toBe(201);
+    expect(res.body.product.name).toBe('');
+    expect(res.body.missing).toContainEqual({ field: 'name', reason: 'not_found' });
+    const publish = await request(app)
+      .patch(`/api/products/${res.body.product.id}`)
+      .set('Authorization', admin)
+      .send({ status: 'published' });
+    expect(publish.status).toBe(422);
+    expect(publish.body.missing).toContain('name');
+  });
+
+  it('audita o import recusado, com o link sem rastreadores', async () => {
+    const audit = TestDataSource.getRepository(AdminAuditLog);
+    await audit.clear();
+
+    const res = await importUrl('http://interno.example.com/p?utm_source=x&gclid=1&fbclid=2');
+    await new Promise((resolve) => setImmediate(resolve));
+    await flushBackgroundTasks();
+
+    expect(res.status).toBe(422);
+    const rows = await audit.findBy({ action: 'IMPORT_PRODUCT' });
+    expect(rows.map((row) => JSON.parse(row.payload as unknown as string))).toEqual([
+      { url: 'http://interno.example.com/p', status: 422 },
+    ]);
+  });
+
+  it('no cadastro manual, o índice único do link também responde 409', async () => {
+    const { category, sizes } = await TestDataSource.getRepository(Product).findOneOrFail({
+      where: { status: 'published' },
+      relations: ['category', 'sizes', 'sizes.size'],
+    });
+    const body = {
+      name: 'Camisa Manual',
+      priceCents: 9990,
+      currency: 'BRL',
+      categoryId: category!.id,
+      sizeIds: [sizes![0].size!.id],
+      sourceUrl: `${link}?utm_source=x`,
+    };
+    const spy = jest
+      .spyOn(ProductService.prototype, 'findIdBySourceUrl')
+      .mockResolvedValueOnce(undefined);
+
+    const res = await request(app).post('/api/products').set('Authorization', admin).send(body);
+    spy.mockRestore();
+
+    expect(res.status).toBe(409);
+    expect(res.body).toMatchObject({ code: 'DUPLICATE_SOURCE', productId: draftId });
   });
 
   describe('o rascunho fica fora da loja', () => {

@@ -1,10 +1,8 @@
 import sharp from 'sharp';
 import { inject, injectable } from 'tsyringe';
-import { QueryFailedError } from 'typeorm';
 import { log } from '../../config/logger';
 import { AppDataSource } from '../../data-source';
 import { HTTP_STATUS } from '../../constants';
-import { PostgresQueryError } from '../../types/system';
 import { Size } from '../entities/Size';
 import { AppError } from '../middlewares/errorHandler';
 import { uploadToImgBB } from './ImageUploadService';
@@ -16,6 +14,7 @@ import {
   NoProductError,
   NotHtmlError,
 } from './productImport/extractFromUrl';
+import { imageTypeOf } from './productImport/imageType';
 import { normalizeSourceUrl } from './productImport/normalizeUrl';
 import { FetchError, MAX_IMAGE_BYTES, parseSafeUrl, safeFetch } from './productImport/safeFetch';
 import { MissingEntry } from './productImport/types';
@@ -51,16 +50,6 @@ function importError(code: ImportErrorCode): AppError {
   return new AppError(MESSAGES[code], HTTP_STATUS.UNPROCESSABLE_ENTITY, true, code);
 }
 
-function duplicateError(productId: string): AppError {
-  return new AppError(
-    'Este link já foi importado.',
-    HTTP_STATUS.CONFLICT,
-    true,
-    'DUPLICATE_SOURCE',
-    { productId },
-  );
-}
-
 function hostOf(url: string): string {
   try {
     return new URL(url).hostname;
@@ -70,18 +59,14 @@ function hostOf(url: string): string {
 }
 
 async function toUploadable(buffer: Buffer): Promise<{ buffer: Buffer; mimetype: string }> {
-  const { format, width = 0, height = 0 } = await sharp(buffer).metadata();
+  // A assinatura vem antes de qualquer leitura do sharp
+  const mimetype = imageTypeOf(buffer);
+  if (!mimetype) throw new Error('unsupported image');
+  const { width = 0, height = 0 } = await sharp(buffer).metadata();
   if (width * height > MAX_PIXELS || width < MIN_SIDE || height < MIN_SIDE) {
     throw new Error('unusable image');
   }
-  if (format === 'jpeg' || format === 'png' || format === 'webp' || format === 'gif') {
-    return { buffer, mimetype: `image/${format}` };
-  }
-  if (format === 'heif') {
-    const jpeg = await sharp(buffer).flatten({ background: '#ffffff' }).jpeg().toBuffer();
-    return { buffer: jpeg, mimetype: 'image/jpeg' };
-  }
-  throw new Error('unsupported image');
+  return { buffer, mimetype };
 }
 
 /** Copia uma foto para o ImgBB da loja, sem remove.bg (é pago) */
@@ -89,7 +74,7 @@ async function copyImage(url: string, fileName: string, deadline: number): Promi
   const response = await safeFetch(url, {
     maxBytes: MAX_IMAGE_BYTES,
     deadline,
-    accept: 'image/avif,image/webp,image/png,image/jpeg,image/gif',
+    accept: 'image/webp,image/png,image/jpeg,image/gif',
   });
   const { buffer, mimetype } = await toUploadable(response.body);
   const uploaded = await uploadToImgBB(buffer, mimetype, fileName, { removeBackground: false });
@@ -194,7 +179,7 @@ export class ProductImportService {
   private async run(link: string) {
     parseSafeUrl(link);
     const sourceUrl = normalizeSourceUrl(link);
-    await this.assertNewSource(sourceUrl);
+    await this.productService.assertNewSource(sourceUrl);
 
     const started = Date.now();
     const extraction = await extractFromUrl(link, { deadline: started + FETCH_TOTAL_MS });
@@ -203,29 +188,19 @@ export class ProductImportService {
     const { sizeIds, unknownSizes } = await this.matchSizes(data.sizes);
     const images = await copyImages(data.images, started);
 
-    let product;
-    try {
-      product = await this.productService.createDraft({
-        name: data.name!,
-        priceCents: data.priceCents ?? 0,
-        description: data.description,
-        currency: 'BRL',
-        sizeIds,
-        images,
-        sourceUrl,
-      });
-    } catch (error) {
-      // Dois imports do mesmo link ao mesmo tempo: o índice único decide
-      if (
-        error instanceof QueryFailedError &&
-        (error.driverError as PostgresQueryError).code === '23505'
-      ) {
-        await this.assertNewSource(sourceUrl);
-      }
-      throw error;
-    }
+    const product = await this.productService.createDraft({
+      name: data.name!,
+      priceCents: data.priceCents ?? 0,
+      description: data.description,
+      currency: 'BRL',
+      sizeIds,
+      images,
+      sourceUrl,
+    });
 
     const missing: MissingEntry[] = extraction.missing.filter((m) => m.field !== 'sizes');
+    // O nome era só HTML e ficou vazio depois de limpo: o admin preenche
+    if (!product.name) missing.unshift({ field: 'name', reason: 'not_found' });
     if (!sizeIds.length) {
       missing.push(
         extraction.missing.find((m) => m.field === 'sizes') ?? {
@@ -243,11 +218,6 @@ export class ProductImportService {
       warnings: buildWarnings(extraction, unknownSizes, data.images.length - images.length),
       missing,
     };
-  }
-
-  private async assertNewSource(sourceUrl: string): Promise<void> {
-    const existing = await this.productService.findIdBySourceUrl(sourceUrl);
-    if (existing) throw duplicateError(existing);
   }
 
   /** Casa com os tamanhos que já existem; não cria tamanho novo */

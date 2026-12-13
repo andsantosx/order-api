@@ -12,3 +12,16 @@ export function normalizeSourceUrl(raw: string): string {
   url.pathname = url.pathname.replace(/\/+$/, '') || '/';
   return url.toString().replace(/\/(?=\?|$)/, '');
 }
+
+/** O link como pode ficar na auditoria: normalizado, sem rastreio, usuário ou senha */
+export function auditSourceUrl(raw: unknown): string {
+  try {
+    const url = new URL(normalizeSourceUrl(String(raw)));
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return 'inválido';
+    url.username = '';
+    url.password = '';
+    return url.toString().slice(0, 2048);
+  } catch {
+    return 'inválido';
+  }
+}

@@ -3,6 +3,7 @@ import { env } from '../../config/env';
 import winston from 'winston';
 import { injectable } from 'tsyringe';
 import { MONEY } from '../../constants';
+import { escapeHtml } from '../../utils/sanitizer';
 
 /**
  * Interfaces para tipos internos do EmailService
@@ -134,11 +135,11 @@ export class EmailService {
                 return `
               <tr>
                 <td style="padding: 16px 0; border-bottom: 1px solid #F0F0F0;">
-                  <span style="color: #111111; font-weight: 600;">${item.product?.name || 'Produto'}</span><br>
+                  <span style="color: #111111; font-weight: 600;">${escapeHtml(item.product?.name || 'Produto')}</span><br>
                   <span style="font-size: 13px; color: #666666;">Qtd: ${item.quantity} x ${basePriceFormatted}</span>
                   ${
                     isCustom
-                      ? `<br><span style="font-size: 12px; color: #5A4373; font-weight: 600;">Personalização: ${[item.customName, item.customNumber].filter(Boolean).join(' - ')} (+ ${customPriceFormatted})</span>`
+                      ? `<br><span style="font-size: 12px; color: #5A4373; font-weight: 600;">Personalização: ${escapeHtml([item.customName, item.customNumber].filter(Boolean).join(' - '))} (+ ${customPriceFormatted})</span>`
                       : ''
                   }
                 </td>
@@ -970,11 +971,12 @@ export class EmailService {
     productUrl: string,
     customContent?: string,
   ): Promise<void> {
-    const title = `Novidade na Loja: <span style="color: #4A3B63;">${productName}</span>`;
+    const safeName = escapeHtml(productName);
+    const title = `Novidade na Loja: <span style="color: #4A3B63;">${safeName}</span>`;
     const formattedUrl = this.formatAbsoluteUrl(productUrl) || `${env.FRONTEND_URL}/shop`;
     const content = `
       Olá, ${name}.<br><br>
-      ${customContent || `Acabamos de adicionar um novo produto exclusivo ao nosso catálogo! <strong>${productName}</strong> já está disponível em nosso site com estoque limitado.`}<br><br>
+      ${customContent || `Acabamos de adicionar um novo produto exclusivo ao nosso catálogo! <strong>${safeName}</strong> já está disponível em nosso site com estoque limitado.`}<br><br>
       Seja um dos primeiros a garantir essa novidade clicando no botão abaixo.
     `;
     const text = customContent

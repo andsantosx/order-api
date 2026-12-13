@@ -2,8 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { ProductFilters, ProductService } from '../services/ProductService';
 import { ProductImportService } from '../services/ProductImportService';
 import { normalizeSourceUrl } from '../services/productImport/normalizeUrl';
-import { AppError } from '../middlewares/errorHandler';
-import { HTTP_STATUS, PRODUCT_STATUS } from '../../constants';
+import { PRODUCT_STATUS } from '../../constants';
 import { injectable, inject } from 'tsyringe';
 
 /** Lê os filtros da query string */
@@ -149,18 +148,6 @@ export class ProductController {
         sourceUrl,
       } = req.body;
 
-      const source = sourceUrl ? normalizeSourceUrl(sourceUrl) : undefined;
-      const existing = source && (await this.productService.findIdBySourceUrl(source));
-      if (existing) {
-        throw new AppError(
-          'Este link já foi importado.',
-          HTTP_STATUS.CONFLICT,
-          true,
-          'DUPLICATE_SOURCE',
-          { productId: existing },
-        );
-      }
-
       const finalPrice = priceCents ?? price_cents;
 
       let sizesData = sizes;
@@ -179,7 +166,7 @@ export class ProductController {
         images,
         isFeatured,
         isCustomizable,
-        { status, sourceUrl: source },
+        { status, sourceUrl: sourceUrl ? normalizeSourceUrl(sourceUrl) : undefined },
       );
       res.status(201).json(product);
     } catch (error) {

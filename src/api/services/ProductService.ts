@@ -1,4 +1,5 @@
-import { In } from 'typeorm';
+import { In, QueryFailedError } from 'typeorm';
+import { PostgresQueryError } from '../../types/system';
 import { AppDataSource } from '../../data-source';
 import { Product } from '../entities/Product';
 import { Category } from '../entities/Category';
@@ -349,6 +350,8 @@ export class ProductService {
     isCustomizable?: boolean,
     { status = PRODUCT_STATUS.PUBLISHED, sourceUrl }: CreateProductOptions = {},
   ) {
+    if (sourceUrl) await this.assertNewSource(sourceUrl);
+
     // Sanitização de dados
     const sanitized = sanitizeProductData({ name, description, images });
     const safeName = sanitized.name || name;
@@ -423,7 +426,7 @@ export class ProductService {
     });
 
     // Salva produto com cascade - salva imagens e tamanhos automaticamente
-    const savedProduct = await this.productRepository.save(product);
+    const savedProduct = await this.saveUnlessDuplicate(product, sourceUrl);
 
     log.info('Novo produto criado', {
       productId: savedProduct.id,
@@ -453,7 +456,7 @@ export class ProductService {
       : [];
 
     const product = this.productRepository.create({
-      name: sanitized.name || data.name.slice(0, VALIDATION.PRODUCT_NAME_MAX_LENGTH),
+      name: sanitized.name,
       priceCents: data.priceCents,
       description: sanitized.description?.slice(0, VALIDATION.PRODUCT_DESCRIPTION_MAX_LENGTH),
       currency: data.currency,
@@ -464,7 +467,7 @@ export class ProductService {
         this.productImageRepository.create({ url, position }),
       ),
     });
-    const saved = await this.productRepository.save(product);
+    const saved = await this.saveUnlessDuplicate(product, data.sourceUrl);
 
     log.info('Rascunho importado criado', { productId: saved.id });
     return this.getOne(saved.id, true);
@@ -479,6 +482,37 @@ export class ProductService {
       select: { id: true },
     });
     return product?.id;
+  }
+
+  /**
+   * @throws {AppError} 409 DUPLICATE_SOURCE, com o productId de quem já veio deste link
+   */
+  async assertNewSource(sourceUrl: string): Promise<void> {
+    const existing = await this.findIdBySourceUrl(sourceUrl);
+    if (!existing) return;
+    throw new AppError(
+      'Este link já foi importado.',
+      HTTP_STATUS.CONFLICT,
+      true,
+      'DUPLICATE_SOURCE',
+      { productId: existing },
+    );
+  }
+
+  /** Dois pedidos com o mesmo link ao mesmo tempo: o índice único decide e o segundo leva 409 */
+  private async saveUnlessDuplicate(product: Product, sourceUrl?: string): Promise<Product> {
+    try {
+      return await this.productRepository.save(product);
+    } catch (error) {
+      if (
+        sourceUrl &&
+        error instanceof QueryFailedError &&
+        (error.driverError as PostgresQueryError).code === '23505'
+      ) {
+        await this.assertNewSource(sourceUrl);
+      }
+      throw error;
+    }
   }
 
   /**

@@ -12,6 +12,7 @@ import {
 } from '../schemas/productSchemas';
 import { optionalAuthMiddleware } from '../middlewares/optionalAuthMiddleware';
 import { productImportLimiter } from '../../config/rateLimits';
+import { auditSourceUrl } from '../services/productImport/normalizeUrl';
 
 const router = Router();
 const productController = container.resolve(ProductController);
@@ -42,7 +43,10 @@ router.post(
   authMiddleware,
   adminMiddleware,
   productImportLimiter,
-  auditMiddleware('IMPORT_PRODUCT'),
+  auditMiddleware('IMPORT_PRODUCT', {
+    includeClientErrors: true,
+    payload: (req, res) => ({ url: auditSourceUrl(req.body?.url), status: res.statusCode }),
+  }),
   validate(importProductSchema),
   productController.importFromUrl.bind(productController),
 );
