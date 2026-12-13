@@ -162,12 +162,17 @@ function decompress(res: http.IncomingMessage): Readable {
   return res.pipe(stream);
 }
 
-async function readBody(res: http.IncomingMessage, maxBytes: number): Promise<Buffer> {
+async function readBody(
+  res: http.IncomingMessage,
+  maxBytes: number,
+  onBytes?: (bytes: number) => void,
+): Promise<Buffer> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of decompress(res)) {
     size += (chunk as Buffer).length;
     if (size > maxBytes) throw new FetchError('TOO_LARGE');
+    onBytes?.((chunk as Buffer).length);
     chunks.push(chunk as Buffer);
   }
   return Buffer.concat(chunks);
@@ -185,6 +190,8 @@ export interface SafeFetchOptions {
   /** Instante (Date.now) em que todo o trabalho precisa ter acabado */
   deadline: number;
   accept?: string;
+  /** Chamado a cada pedaço recebido; pode lançar para interromper (teto somado de vários pedidos) */
+  onBytes?: (bytes: number) => void;
   /** Devolve 4xx/5xx em vez de lançar (o navegador precisa repassar o status) */
   anyStatus?: boolean;
 }
@@ -232,7 +239,7 @@ export async function safeFetch(rawUrl: string, options: SafeFetchOptions): Prom
         url,
         status,
         contentType: String(res.headers['content-type'] ?? '').toLowerCase(),
-        body: await readBody(res, options.maxBytes),
+        body: await readBody(res, options.maxBytes, options.onBytes),
       };
     } catch (error) {
       if (error instanceof FetchError) throw error;

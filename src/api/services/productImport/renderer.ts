@@ -1,8 +1,11 @@
 import { mkdtemp, rm } from 'fs/promises';
 import os from 'os';
 import path from 'path';
+import { clearInterval, setInterval } from 'timers';
+import { setTimeout as delay } from 'timers/promises';
 import { env } from '../../../config/env';
 import { log } from '../../../config/logger';
+import { processTreeBytes } from './memory';
 import { MAX_HTML_BYTES, MAX_IMAGE_BYTES, safeFetch, USER_AGENT } from './safeFetch';
 import { PartialProduct } from './types';
 import { absoluteUrl, cleanText, looksLikeSize, normalizeSize, parsePriceToCents } from './values';
@@ -16,6 +19,13 @@ import { absoluteUrl, cleanText, looksLikeSize, normalizeSize, parsePriceToCents
 
 export const RENDER_TIMEOUT_MS = 25_000;
 const MAX_REQUESTS = 120;
+/** Tudo o que um render baixa, somando todos os pedidos */
+export const MAX_RENDER_BYTES = 15 * 1024 * 1024;
+/** Memória da função com o Chromium (a da Vercel é de 2 GB): acima disto não começa, ou para */
+export const MAX_MEMORY_TO_START = 700 * 1024 * 1024;
+export const MAX_RENDER_MEMORY = 1400 * 1024 * 1024;
+const MEMORY_CHECK_MS = 250;
+const CLOSE_TIMEOUT_MS = 3_000;
 
 export interface RenderResult {
   html: string;
@@ -48,7 +58,7 @@ const READ_VISIBLE_DOM = `(() => {
 })()`;
 
 /** Em teste e desenvolvimento, CHROMIUM_PATH aponta para um Chromium já instalado */
-async function launchBrowser(userDataDir: string) {
+async function launchBrowser(userDataDir: string, timeout: number) {
   const puppeteer = await import('puppeteer-core');
   const chromiumModule = (await import('@sparticuz/chromium')) as unknown as {
     default: { args: string[]; executablePath(): Promise<string>; default?: unknown };
@@ -60,6 +70,7 @@ async function launchBrowser(userDataDir: string) {
     executablePath: env.CHROMIUM_PATH || (await chromium.executablePath()),
     headless: true,
     userDataDir,
+    timeout,
     args: [
       ...(env.CHROMIUM_PATH ? [] : chromium.args),
       // Sem rede própria: o que não for interceptado morre no proxy
@@ -68,19 +79,75 @@ async function launchBrowser(userDataDir: string) {
       '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
       '--disable-background-networking',
       '--no-first-run',
+      '--js-flags=--max-old-space-size=512',
     ],
   });
 }
 
+/** Separado para os testes trocarem o navegador e a medida de memória */
+export const engine = { launch: launchBrowser, memoryBytes: processTreeBytes };
+
+type Browser = Awaited<ReturnType<typeof launchBrowser>>;
+
+async function closeBrowser(browser: Browser): Promise<void> {
+  const closed = await Promise.race([
+    browser.close().then(
+      () => true,
+      () => false,
+    ),
+    delay(CLOSE_TIMEOUT_MS, false, { ref: false }),
+  ]);
+  if (!closed) {
+    log.warn('Falha ao fechar o navegador do import');
+    browser.process()?.kill('SIGKILL');
+  }
+}
+
+let rendering = false;
+
+/** Um Chromium por vez em cada instância da função */
 export const renderPage: Renderer = async (url, deadline) => {
+  if (rendering) throw new RenderRefusedError('busy');
+  rendering = true;
+  try {
+    if ((await engine.memoryBytes()) > MAX_MEMORY_TO_START) throw new RenderRefusedError('memory');
+    return await render(url, deadline);
+  } finally {
+    rendering = false;
+  }
+};
+
+const render: Renderer = async (url, deadline) => {
   const end = Math.min(deadline, Date.now() + RENDER_TIMEOUT_MS);
   const left = () => Math.max(1, end - Date.now());
   const userDataDir = await mkdtemp(path.join(os.tmpdir(), 'import-browser-'));
-  let browser: Awaited<ReturnType<typeof launchBrowser>> | undefined;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  // Estouro de tempo, bytes ou memória interrompe o render inteiro
+  let failure: Error | undefined;
+  let fail!: (error: Error) => void;
+  const stopped = new Promise<never>((_, reject) => {
+    fail = reject;
+  });
+  const stop = (error: Error) => {
+    failure ??= error;
+    fail(failure);
+  };
+  const timer = setTimeout(() => stop(new RenderTimeoutError()), left());
+  const monitor = setInterval(() => {
+    void engine.memoryBytes().then((bytes) => {
+      if (bytes > MAX_RENDER_MEMORY) stop(new RenderRefusedError('memory'));
+    });
+  }, MEMORY_CHECK_MS);
+  const launching = engine.launch(userDataDir, left());
+  let downloaded = 0;
+  const count = (bytes: number) => {
+    downloaded += bytes;
+    if (downloaded > MAX_RENDER_BYTES) stop(new RenderRefusedError('bytes'));
+    if (failure) throw failure;
+  };
 
   const work = async (): Promise<RenderResult> => {
-    browser = await launchBrowser(userDataDir);
+    const browser = await launching;
     const page = await browser.newPage();
     const session = await page.createCDPSession();
     await session.send('Browser.setDownloadBehavior', { behavior: 'deny' }).catch(() => undefined);
@@ -97,7 +164,8 @@ export const renderPage: Renderer = async (url, deadline) => {
       void (async () => {
         const type = request.resourceType();
         const skip = ['media', 'font', 'websocket', 'eventsource', 'manifest', 'ping'];
-        if (request.method() !== 'GET' || skip.includes(type) || ++requests > MAX_REQUESTS) {
+        const refused = request.method() !== 'GET' || skip.includes(type);
+        if (failure || refused || ++requests > MAX_REQUESTS) {
           await request.abort();
           return;
         }
@@ -106,6 +174,7 @@ export const renderPage: Renderer = async (url, deadline) => {
             maxBytes: type === 'image' ? MAX_IMAGE_BYTES : MAX_HTML_BYTES,
             deadline: end,
             anyStatus: true,
+            onBytes: count,
           });
           await request.respond({
             status: response.status,
@@ -136,15 +205,14 @@ export const renderPage: Renderer = async (url, deadline) => {
   };
 
   try {
-    return await Promise.race([
-      work(),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new RenderTimeoutError()), left());
-      }),
-    ]);
+    return await Promise.race([work(), stopped]);
   } finally {
     clearTimeout(timer);
-    await browser?.close().catch(() => log.warn('Falha ao fechar o navegador do import'));
+    clearInterval(monitor);
+    failure ??= new Error('render finished');
+    // Mesmo interrompido no meio da abertura, o navegador é fechado antes de liberar a vez
+    const browser = await launching.catch(() => undefined);
+    if (browser) await closeBrowser(browser);
     await rm(userDataDir, { recursive: true, force: true }).catch(() => undefined);
   }
 };
@@ -154,6 +222,15 @@ export class RenderTimeoutError extends Error {
     super('render timeout');
     this.name = 'RenderTimeoutError';
     Object.setPrototypeOf(this, RenderTimeoutError.prototype);
+  }
+}
+
+/** O navegador não rodou ou foi interrompido para proteger a função */
+export class RenderRefusedError extends Error {
+  constructor(public readonly limit: 'busy' | 'memory' | 'bytes') {
+    super(`render ${limit}`);
+    this.name = 'RenderRefusedError';
+    Object.setPrototypeOf(this, RenderRefusedError.prototype);
   }
 }
 

@@ -4,7 +4,8 @@
  *
  *   npx ts-node scripts/import-check.ts <url> [<url>...]
  *
- * CHROMIUM_PATH aponta para um Chromium instalado; PRODUCT_IMPORT_BROWSER=false desliga o navegador.
+ * O navegador fica desligado; PRODUCT_IMPORT_BROWSER=true liga (só em máquina sem segredos).
+ * CHROMIUM_PATH aponta para um Chromium instalado.
  */
 import type { Extraction } from '../src/api/services/productImport/extractFromUrl';
 

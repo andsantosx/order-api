@@ -162,3 +162,11 @@ Endpoint de health check disponível em `/api/health`:
 ```
 
 Configure monitoramento (ex: UptimeRobot, Pingdom) para alertar se o serviço ficar offline.
+
+## Importar produto por link: navegador desligado
+
+A importação lê o produto em camadas. A camada 3 (Chromium sem tela) vem desligada
+(`PRODUCT_IMPORT_BROWSER=false`, o padrão) e **não deve ser ligada em produção**: o Chromium roda
+com `--no-sandbox` na mesma função que guarda os segredos da API.
+
+Só ligue depois que o render estiver isolado, numa função ou serviço próprio e sem segredos.
