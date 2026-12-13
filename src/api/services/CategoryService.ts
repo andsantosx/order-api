@@ -4,6 +4,7 @@ import { AppError } from '../middlewares/errorHandler';
 import { log } from '../../config/logger';
 import { ERROR_MESSAGES, HTTP_STATUS } from '../../constants';
 import { injectable } from 'tsyringe';
+import { onlyPublishedProducts } from '../../utils/publishedProducts';
 
 /**
  * Service responsável pela lógica de negócio relacionada a categorias
@@ -24,10 +25,11 @@ export class CategoryService {
   async getAll() {
     log.info('Buscando todas as categorias');
 
-    return this.categoryRepository.find({
+    const categories = await this.categoryRepository.find({
       relations: ['products'],
       order: { name: 'ASC' },
     });
+    return categories.map(onlyPublishedProducts);
   }
 
   /**
@@ -52,7 +54,7 @@ export class CategoryService {
     }
 
     log.info('Categoria encontrada', { categoryId: id, categoryName: category.name });
-    return category;
+    return onlyPublishedProducts(category);
   }
 
   /**
@@ -77,7 +79,7 @@ export class CategoryService {
     }
 
     log.info('Categoria encontrada por slug', { slug, categoryName: category.name });
-    return category;
+    return onlyPublishedProducts(category);
   }
 
   /**

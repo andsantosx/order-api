@@ -8,6 +8,7 @@ import {
   DeleteDateColumn,
   CreateDateColumn,
   Index,
+  Check,
 } from 'typeorm';
 import { Category } from './Category';
 import { Brand } from './Brand';
@@ -15,8 +16,14 @@ import { ProductImage } from './ProductImage';
 import { ProductSize } from './ProductSize';
 import { Wishlist } from './Wishlist';
 import { Money } from '../domain/value-objects/Money';
+import { PRODUCT_STATUS, ProductStatus } from '../../constants';
 
 @Entity('products')
+@Check('CHK_products_status', `"status" IN ('draft', 'published')`)
+@Index('UQ_products_source_url', ['sourceUrl'], {
+  unique: true,
+  where: '"source_url" IS NOT NULL AND "deleted_at" IS NULL',
+})
 export class Product {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
@@ -49,6 +56,15 @@ export class Product {
 
   @Column({ name: 'is_customizable', type: 'boolean', default: false })
   isCustomizable!: boolean;
+
+  /** Rascunho não aparece na loja nem pode ser comprado */
+  @Column({ type: 'varchar', length: 16, default: PRODUCT_STATUS.PUBLISHED })
+  status!: ProductStatus;
+
+  /** Link de origem (normalizado) do produto importado */
+  // Fora das leituras por padrão: o fornecedor não aparece na loja
+  @Column({ name: 'source_url', type: 'text', nullable: true, select: false })
+  sourceUrl?: string | null;
 
   @ManyToOne(() => Category, (category) => category.products, { nullable: true, eager: true })
   @JoinColumn({ name: 'category_id' })

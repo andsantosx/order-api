@@ -1,6 +1,12 @@
 import { z } from 'zod';
-import { VALIDATION } from '../../constants';
+import { PRODUCT_STATUS, VALIDATION } from '../../constants';
 import { imageUrlSchema } from '../../utils/validators';
+
+const statusSchema = z.enum([PRODUCT_STATUS.DRAFT, PRODUCT_STATUS.PUBLISHED]);
+
+export const importProductSchema = z.object({
+  body: z.object({ url: z.string().min(1, 'Informe o link do produto') }),
+});
 
 export const createProductSchema = z.object({
   body: z
@@ -49,6 +55,12 @@ export const createProductSchema = z.object({
       images: z.array(imageUrlSchema).min(1, 'Pelo menos uma imagem é obrigatória').optional(),
       isFeatured: z.boolean().optional(),
       isCustomizable: z.boolean().optional(),
+      status: statusSchema.optional(),
+      sourceUrl: z
+        .string()
+        .max(2048)
+        .regex(/^https?:\/\/\S+$/i, 'Link de origem inválido')
+        .optional(),
     })
     .refine((data) => data.price_cents !== undefined || data.priceCents !== undefined, {
       message: 'Preço é obrigatório (price_cents ou priceCents)',
@@ -87,5 +99,6 @@ export const updateProductSchema = z.object({
     images: z.array(imageUrlSchema).min(1, 'Pelo menos uma imagem é obrigatória').optional(),
     isFeatured: z.boolean().optional(),
     isCustomizable: z.boolean().optional(),
+    status: statusSchema.optional(),
   }),
 });

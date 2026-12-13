@@ -212,12 +212,20 @@ export const PAYMENT_STATUS_LABELS: Record<string, string> = {
 /**
  * Status HTTP comuns
  */
+export const PRODUCT_STATUS = {
+  DRAFT: 'draft',
+  PUBLISHED: 'published',
+} as const;
+
+export type ProductStatus = (typeof PRODUCT_STATUS)[keyof typeof PRODUCT_STATUS];
+
 export const HTTP_STATUS = {
   OK: 200,
   CREATED: 201,
   BAD_REQUEST: 400,
   UNAUTHORIZED: 401,
   PAYLOAD_TOO_LARGE: 413,
+  UNPROCESSABLE_ENTITY: 422,
   TOO_MANY_REQUESTS: 429,
   FORBIDDEN: 403,
   NOT_FOUND: 404,

@@ -4,7 +4,7 @@ import { Product } from '../entities/Product';
 import { User } from '../entities/User';
 import { AppError } from '../middlewares/errorHandler';
 import { log } from '../../config/logger';
-import { ERROR_MESSAGES, HTTP_STATUS } from '../../constants';
+import { ERROR_MESSAGES, HTTP_STATUS, PRODUCT_STATUS } from '../../constants';
 import { injectable } from 'tsyringe';
 
 /**
@@ -44,7 +44,7 @@ export class WishlistService {
     log.info('Buscando wishlist do usuário', { userId });
 
     const wishlist = await this.wishlistRepository.find({
-      where: { user: { id: userId } },
+      where: { user: { id: userId }, product: { status: PRODUCT_STATUS.PUBLISHED } },
       relations: ['product', 'product.images', 'product.category', 'product.brand'],
       order: { addedAt: 'DESC' },
     });
@@ -71,7 +71,9 @@ export class WishlistService {
    */
   async addToWishlist(userId: string, productId: string) {
     // Valida produto
-    const product = await this.productRepository.findOne({ where: { id: productId } });
+    const product = await this.productRepository.findOne({
+      where: { id: productId, status: PRODUCT_STATUS.PUBLISHED },
+    });
     if (!product) {
       log.warn('Tentativa de adicionar produto inexistente à wishlist', { userId, productId });
       throw new AppError(ERROR_MESSAGES.PRODUCT_NOT_FOUND, HTTP_STATUS.NOT_FOUND);

@@ -3,6 +3,7 @@ import { ProductImage } from '../entities/ProductImage';
 import { Product } from '../entities/Product';
 import { AppError } from '../middlewares/errorHandler';
 import { injectable } from 'tsyringe';
+import { PRODUCT_STATUS } from '../../constants';
 
 @injectable()
 export class ImageService {
@@ -12,9 +13,13 @@ export class ImageService {
   /**
    * Retorna todas as imagens de um produto.
    */
-  async getByProduct(productId: string) {
+  async getByProduct(productId: string, includeDrafts = false) {
     return this.imageRepository.find({
-      where: { product: { id: productId } },
+      where: {
+        product: includeDrafts
+          ? { id: productId }
+          : { id: productId, status: PRODUCT_STATUS.PUBLISHED },
+      },
       order: { url: 'ASC' },
     });
   }

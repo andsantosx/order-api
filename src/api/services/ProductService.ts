@@ -1,3 +1,4 @@
+import { In } from 'typeorm';
 import { AppDataSource } from '../../data-source';
 import { Product } from '../entities/Product';
 import { Category } from '../entities/Category';
@@ -7,7 +8,13 @@ import { ProductSize } from '../entities/ProductSize';
 import { ProductImage } from '../entities/ProductImage';
 import { AppError } from '../middlewares/errorHandler';
 import { log } from '../../config/logger';
-import { ERROR_MESSAGES, HTTP_STATUS } from '../../constants';
+import {
+  ERROR_MESSAGES,
+  HTTP_STATUS,
+  PRODUCT_STATUS,
+  ProductStatus,
+  VALIDATION,
+} from '../../constants';
 import { sanitizeProductData } from '../../utils/sanitizer';
 import { executeInTransaction } from '../../utils/transaction';
 import { injectable } from 'tsyringe';
@@ -49,6 +56,29 @@ export interface ProductFilters {
 
   /** Filtrar apenas produtos em destaque */
   isFeatured?: boolean;
+
+  /** Só a área de admin muda isto; a loja sempre vê apenas os publicados */
+  status?: ProductStatus | 'all';
+}
+
+export interface CreateProductOptions {
+  status?: ProductStatus;
+  sourceUrl?: string;
+}
+
+/**
+ * O que falta para um produto poder ir para a loja
+ */
+export function missingToPublish(product: {
+  name?: string;
+  priceCents?: number;
+  images?: unknown[];
+}): ('name' | 'price' | 'images')[] {
+  const missing: ('name' | 'price' | 'images')[] = [];
+  if (!product.name?.trim()) missing.push('name');
+  if (!product.priceCents || product.priceCents <= 0) missing.push('price');
+  if (!product.images?.length) missing.push('images');
+  return missing;
 }
 
 /**
@@ -115,6 +145,7 @@ export class ProductService {
       page = 1,
       limit = 20,
       isFeatured,
+      status = PRODUCT_STATUS.PUBLISHED,
     } = filters;
     const skip = (page - 1) * limit;
 
@@ -129,6 +160,14 @@ export class ProductService {
       .addOrderBy('size.id', 'ASC')
       .skip(skip)
       .take(limit);
+
+    if (status !== 'all') {
+      qb.andWhere('product.status = :status', { status });
+    }
+    // A origem só vai para a lista do admin
+    if (filters.status) {
+      qb.addSelect('product.sourceUrl');
+    }
 
     if (sortBy === 'price-low') {
       qb.orderBy('product.priceCents', 'ASC');
@@ -196,10 +235,11 @@ export class ProductService {
    * // { categories: [...], brands: [...], sizes: [...] }
    */
   async getAvailableFilters() {
+    const published = { status: PRODUCT_STATUS.PUBLISHED };
     // Get all unique categories that have products
     const categories = await this.categoryRepository
       .createQueryBuilder('category')
-      .innerJoin('category.products', 'product') // Only categories with products
+      .innerJoin('category.products', 'product', 'product.status = :status', published)
       .select(['category.name', 'category.slug'])
       .distinct(true)
       .orderBy('category.name', 'ASC')
@@ -209,6 +249,7 @@ export class ProductService {
     const sizes = await this.sizeRepository
       .createQueryBuilder('size')
       .innerJoin('size.productSizes', 'ps')
+      .innerJoin('ps.product', 'product', 'product.status = :status', published)
       .select('DISTINCT size.name', 'name')
       .orderBy('size.name', 'ASC')
       .getRawMany();
@@ -216,7 +257,7 @@ export class ProductService {
     // Get all unique brands that have products
     const brands = await this.brandRepository
       .createQueryBuilder('brand')
-      .innerJoin('brand.products', 'product') // Only brands with products
+      .innerJoin('brand.products', 'product', 'product.status = :status', published)
       .select(['brand.name', 'brand.slug'])
       .distinct(true)
       .orderBy('brand.name', 'ASC')
@@ -234,15 +275,16 @@ export class ProductService {
    * Inclui todas as relações (categoria, marca, tamanhos, imagens)
    *
    * @param id - ID do produto
+   * @param includeDrafts - Só para admin: a loja recebe 404 para rascunho
    * @returns Produto encontrado com todas as relações
    * @throws {AppError} 404 - Se o produto não for encontrado
    *
    * @example
    * const product = await productService.getOne('uuid-123');
    */
-  async getOne(id: string) {
+  async getOne(id: string, includeDrafts = false) {
     const product = await this.productRepository.findOne({
-      where: { id },
+      where: includeDrafts ? { id } : { id, status: PRODUCT_STATUS.PUBLISHED },
       relations: ['category', 'brand', 'sizes', 'sizes.size', 'images'],
       order: {
         sizes: { size: { id: 'ASC' } },
@@ -253,6 +295,14 @@ export class ProductService {
     if (!product) {
       log.warn('Produto não encontrado', { productId: id });
       throw new AppError(ERROR_MESSAGES.PRODUCT_NOT_FOUND, HTTP_STATUS.NOT_FOUND);
+    }
+
+    if (includeDrafts) {
+      const origin = await this.productRepository.findOne({
+        where: { id },
+        select: { id: true, sourceUrl: true },
+      });
+      product.sourceUrl = origin?.sourceUrl;
     }
 
     log.info('Produto encontrado', { productId: id, productName: product.name });
@@ -297,6 +347,7 @@ export class ProductService {
     images?: string[],
     isFeatured?: boolean,
     isCustomizable?: boolean,
+    { status = PRODUCT_STATUS.PUBLISHED, sourceUrl }: CreateProductOptions = {},
   ) {
     // Sanitização de dados
     const sanitized = sanitizeProductData({ name, description, images });
@@ -367,6 +418,8 @@ export class ProductService {
       images: productImages,
       isFeatured: isFeatured || false,
       isCustomizable: isCustomizable || false,
+      status,
+      sourceUrl,
     });
 
     // Salva produto com cascade - salva imagens e tamanhos automaticamente
@@ -378,7 +431,54 @@ export class ProductService {
       price: priceCents / 100,
     });
 
-    return this.getOne(savedProduct.id);
+    return this.getOne(savedProduct.id, true);
+  }
+
+  /**
+   * Cria o rascunho de um produto importado por link.
+   * Diferente do `create`, aceita preço zero, sem categoria e sem foto: o admin completa depois.
+   */
+  async createDraft(data: {
+    name: string;
+    priceCents: number;
+    description?: string;
+    currency: string;
+    sizeIds: number[];
+    images: string[];
+    sourceUrl: string;
+  }) {
+    const sanitized = sanitizeProductData(data);
+    const sizes = data.sizeIds.length
+      ? await this.sizeRepository.findBy({ id: In(data.sizeIds) })
+      : [];
+
+    const product = this.productRepository.create({
+      name: sanitized.name || data.name.slice(0, VALIDATION.PRODUCT_NAME_MAX_LENGTH),
+      priceCents: data.priceCents,
+      description: sanitized.description?.slice(0, VALIDATION.PRODUCT_DESCRIPTION_MAX_LENGTH),
+      currency: data.currency,
+      status: PRODUCT_STATUS.DRAFT,
+      sourceUrl: data.sourceUrl,
+      sizes: sizes.map((size) => this.productSizeRepository.create({ size })),
+      images: (sanitized.images ?? []).map((url, position) =>
+        this.productImageRepository.create({ url, position }),
+      ),
+    });
+    const saved = await this.productRepository.save(product);
+
+    log.info('Rascunho importado criado', { productId: saved.id });
+    return this.getOne(saved.id, true);
+  }
+
+  /**
+   * Produto que já veio deste link (os excluídos não contam)
+   */
+  async findIdBySourceUrl(sourceUrl: string): Promise<string | undefined> {
+    const product = await this.productRepository.findOne({
+      where: { sourceUrl },
+      select: { id: true },
+    });
+    return product?.id;
   }
 
   /**
@@ -412,6 +512,7 @@ export class ProductService {
       images?: string[];
       isFeatured?: boolean;
       isCustomizable?: boolean;
+      status?: ProductStatus;
     },
   ) {
     // Sanitização de dados de entrada
@@ -533,12 +634,35 @@ export class ProductService {
         log.info('Novos tamanhos atribuídos', { productId: id, count: productSizes.length });
       }
 
+      // Publicar exige o mínimo para a loja; o resultado já inclui o que veio neste pedido
+      if (data.status === PRODUCT_STATUS.PUBLISHED && product.status === PRODUCT_STATUS.DRAFT) {
+        const missing = missingToPublish(product);
+        if (missing.length > 0) {
+          throw new AppError(
+            'Para publicar, preencha nome, preço maior que zero e pelo menos uma foto.',
+            HTTP_STATUS.UNPROCESSABLE_ENTITY,
+            true,
+            'NOT_READY',
+            { missing },
+          );
+        }
+      }
+      if (data.status !== undefined) product.status = data.status;
+
       // Salva produto com cascade - atualiza imagens e tamanhos automaticamente
       await productRepo.save(product);
 
       log.info('Produto atualizado', { productId: id, name: product.name });
 
-      return this.getOne(id);
+      // Lê pela própria transação: fora dela a resposta ainda mostraria os dados antigos
+      return productRepo.findOne({
+        where: { id },
+        relations: ['category', 'brand', 'sizes', 'sizes.size', 'images'],
+        order: {
+          sizes: { size: { id: 'ASC' } },
+          images: { position: 'ASC' },
+        },
+      });
     });
   }
 

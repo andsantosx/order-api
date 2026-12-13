@@ -137,7 +137,7 @@ async function processImageWithWhiteBackground(inputBuffer: Buffer): Promise<Buf
 
 /**
  * Fluxo completo de upload:
- * 1. Remove background (remove.bg)
+ * 1. Remove background (remove.bg), salvo com `removeBackground: false`
  * 2. Processa com Sharp (1200x1200, fundo branco; se a remoção falhar, mantém o fundo)
  * 3. Envia para ImgBB
  */
@@ -145,6 +145,7 @@ export async function uploadToImgBB(
   buffer: Buffer,
   mimetype: string,
   originalname: string,
+  options: { removeBackground?: boolean } = {},
 ): Promise<ImgBBUploadResult> {
   // Validação de tipo de arquivo
   if (!ALLOWED_MIME_TYPES.includes(mimetype)) {
@@ -162,8 +163,8 @@ export async function uploadToImgBB(
     );
   }
 
-  // 1. Remove o fundo
-  const noBgBuffer = await removeBackground(buffer);
+  // 1. Remove o fundo (o remove.bg cobra por foto: a importação por link não usa)
+  const noBgBuffer = options.removeBackground === false ? null : await removeBackground(buffer);
 
   // 2. Padroniza a imagem
   const finalBuffer = noBgBuffer

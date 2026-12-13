@@ -5,7 +5,13 @@ import { authMiddleware } from '../middlewares/authMiddleware';
 import { adminMiddleware } from '../middlewares/adminMiddleware';
 import { auditMiddleware } from '../middlewares/auditMiddleware';
 import { validate } from '../middlewares/validate';
-import { createProductSchema, updateProductSchema } from '../schemas/productSchemas';
+import {
+  createProductSchema,
+  importProductSchema,
+  updateProductSchema,
+} from '../schemas/productSchemas';
+import { optionalAuthMiddleware } from '../middlewares/optionalAuthMiddleware';
+import { productImportLimiter } from '../../config/rateLimits';
 
 const router = Router();
 const productController = container.resolve(ProductController);
@@ -13,7 +19,14 @@ const productController = container.resolve(ProductController);
 // Public routes
 router.get('/', productController.getAll.bind(productController));
 router.get('/filters', productController.getFilters.bind(productController));
-router.get('/:id', productController.getOne.bind(productController));
+router.get(
+  '/admin',
+  authMiddleware,
+  adminMiddleware,
+  productController.getAllAdmin.bind(productController),
+);
+// O admin logado também vê rascunho
+router.get('/:id', optionalAuthMiddleware, productController.getOne.bind(productController));
 
 // Admin routes
 router.post(
@@ -23,6 +36,15 @@ router.post(
   auditMiddleware('CREATE_PRODUCT'),
   validate(createProductSchema),
   productController.create.bind(productController),
+);
+router.post(
+  '/import',
+  authMiddleware,
+  adminMiddleware,
+  productImportLimiter,
+  auditMiddleware('IMPORT_PRODUCT'),
+  validate(importProductSchema),
+  productController.importFromUrl.bind(productController),
 );
 router.patch(
   '/:id',

@@ -17,7 +17,14 @@ import { sanitizeAddressData } from '../../utils/sanitizer';
 import { isValidZipCode } from '../../utils/validators';
 import { CPF } from '../domain/value-objects/CPF';
 import { ProductSize } from '../entities/ProductSize';
-import { ORDER, MONEY, SECURITY, ERROR_MESSAGES, HTTP_STATUS } from '../../constants';
+import {
+  ORDER,
+  MONEY,
+  SECURITY,
+  ERROR_MESSAGES,
+  HTTP_STATUS,
+  PRODUCT_STATUS,
+} from '../../constants';
 import { domainEvents } from '../domain/events/DomainEvents';
 import { trackBackgroundTask } from '../../utils/backgroundTasks';
 import { OrderViewMapper } from '../mappers/OrderViewMapper';
@@ -438,7 +445,9 @@ export class OrderService {
     const allItemPrices: number[] = [];
     let customizationTotal = 0;
     for (const item of items) {
-      const product = await this.productRepository.findOne({ where: { id: item.productId } });
+      const product = await this.productRepository.findOne({
+        where: { id: item.productId, status: PRODUCT_STATUS.PUBLISHED },
+      });
       if (!product)
         throw new AppError(`Produto ${item.productId} não encontrado`, HTTP_STATUS.NOT_FOUND);
 

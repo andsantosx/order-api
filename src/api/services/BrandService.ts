@@ -4,6 +4,7 @@ import { AppError } from '../middlewares/errorHandler';
 import { log } from '../../config/logger';
 import { ERROR_MESSAGES, HTTP_STATUS } from '../../constants';
 import { injectable } from 'tsyringe';
+import { onlyPublishedProducts } from '../../utils/publishedProducts';
 
 /**
  * Service responsável pela lógica de negócio relacionada a marcas
@@ -24,10 +25,11 @@ export class BrandService {
   async getAll() {
     log.info('Buscando todas as marcas');
 
-    return this.brandRepository.find({
+    const brands = await this.brandRepository.find({
       relations: ['products'],
       order: { name: 'ASC' },
     });
+    return brands.map(onlyPublishedProducts);
   }
 
   /**
@@ -52,7 +54,7 @@ export class BrandService {
     }
 
     log.info('Marca encontrada', { brandId: id, brandName: brand.name });
-    return brand;
+    return onlyPublishedProducts(brand);
   }
 
   /**
@@ -77,7 +79,7 @@ export class BrandService {
     }
 
     log.info('Marca encontrada por slug', { slug, brandName: brand.name });
-    return brand;
+    return onlyPublishedProducts(brand);
   }
 
   /**

@@ -9,6 +9,7 @@ import { adminMiddleware } from '../middlewares/adminMiddleware';
 import { auditMiddleware } from '../middlewares/auditMiddleware';
 import { uploadProductImage } from '../controllers/ImageUploadController';
 import { imageUploadLimiter } from '../../config/rateLimits';
+import { optionalAuthMiddleware } from '../middlewares/optionalAuthMiddleware';
 
 const router = Router();
 const imageController = container.resolve(ImageController);
@@ -38,7 +39,11 @@ const upload = multer({
 // Rotas públicas
 // ==========================================
 
-router.get('/product/:productId', imageController.getByProduct.bind(imageController));
+router.get(
+  '/product/:productId',
+  optionalAuthMiddleware,
+  imageController.getByProduct.bind(imageController),
+);
 
 // ==========================================
 // Rotas protegidas (admin)

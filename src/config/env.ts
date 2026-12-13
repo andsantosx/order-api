@@ -40,6 +40,11 @@ const envSchema = z.object({
     .or(z.number())
     .default(3000),
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
+  // Importação de produto por link: "false" desliga o Chromium sem tela
+  PRODUCT_IMPORT_BROWSER: z.enum(['true', 'false']).default('true'),
+  // Chromium já instalado (desenvolvimento); vazio usa o do @sparticuz/chromium
+  CHROMIUM_PATH: z.string().optional(),
+
   FRONTEND_URL: z.string().url().default('http://localhost:5173'),
 
   // Mercado Pago

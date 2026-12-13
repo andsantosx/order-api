@@ -17,9 +17,18 @@ export class AppError extends Error {
   public readonly isOperational: boolean;
   /** Identificador estável do erro, para o site não depender do texto */
   public readonly code?: string;
+  /** Campos extras da resposta (ex.: `productId`, `missing`) */
+  public readonly details?: Record<string, unknown>;
 
-  constructor(message: string, statusCode = 400, isOperational = true, code?: string) {
+  constructor(
+    message: string,
+    statusCode = 400,
+    isOperational = true,
+    code?: string,
+    details?: Record<string, unknown>,
+  ) {
     super(message);
+    this.details = details;
     this.statusCode = statusCode;
     this.isOperational = isOperational;
     this.code = code;
@@ -53,6 +62,7 @@ export const errorHandler = (err: Error, req: Request, res: Response, _next: Nex
     });
 
     return res.status(err.statusCode).json({
+      ...err.details,
       status: 'error',
       message: err.message,
       code: err.code,
