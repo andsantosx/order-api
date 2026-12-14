@@ -702,7 +702,9 @@ export class ProductService {
   }
 
   /**
-   * Exclusão lógica (reversível: basta limpar `deleted_at`), só de rascunho
+   * Exclusão lógica, só de rascunho. Reverter é limpar `deleted_at`, exceto se o mesmo link
+   * (`source_url`) já foi reimportado: aí o índice único `UQ_products_source_url` recusa a
+   * restauração.
    *
    * @throws {AppError} 404 - Se o produto não existe ou já foi excluído
    * @throws {AppError} 422 NOT_DRAFT - Se o produto está publicado
