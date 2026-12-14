@@ -3,6 +3,8 @@ import { Router } from 'express';
 import { StatsController } from '../controllers/StatsController';
 import { authMiddleware } from '../middlewares/authMiddleware';
 import { adminMiddleware } from '../middlewares/adminMiddleware';
+import { validate } from '../middlewares/validate';
+import { statsOverviewSchema } from '../schemas/statsSchemas';
 
 const router = Router();
 const statsController = container.resolve(StatsController);
@@ -16,6 +18,13 @@ router.use(authMiddleware, adminMiddleware);
 
 // GET /api/admin/stats - Overview geral
 router.get('/', statsController.getOverview.bind(statsController));
+
+// GET /api/admin/stats/overview?from&to&status&includeCancelled&payment&search&page&limit
+router.get(
+  '/overview',
+  validate(statsOverviewSchema),
+  statsController.getDashboard.bind(statsController),
+);
 
 // GET /api/admin/stats/sales?period=30d - Vendas por período
 router.get('/sales', statsController.getSalesByPeriod.bind(statsController));
