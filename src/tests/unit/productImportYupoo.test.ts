@@ -41,6 +41,29 @@ describe('Yupoo: leitor do álbum', () => {
   });
 });
 
+describe('Yupoo: teto de fotos', () => {
+  const album = (count: number) =>
+    Array.from(
+      { length: count },
+      (_, i) => `<img class="image__img" data-src="https://photo.yupoo.com/loja/foto${i}/big.jpg">`,
+    ).join('');
+
+  it('importa até 60 fotos e avisa quantas ficaram de fora', () => {
+    const data = extractProduct(album(65), SCORPIO);
+
+    expect(data.images).toHaveLength(60);
+    expect(data.images[59]).toContain('/foto59/');
+    expect(data.notes).toContain('5 fotos do álbum ficaram de fora (limite de 60)');
+  });
+
+  it('com 60 fotos não há aviso de limite', () => {
+    const data = extractProduct(album(60), SCORPIO);
+
+    expect(data.images).toHaveLength(60);
+    expect(data.notes?.join(' ')).not.toMatch(/limite/);
+  });
+});
+
 describe('Yupoo: preço', () => {
   it('preço em yuan não é convertido: fica faltando, com o texto achado', () => {
     const data = extractProduct(fixture('yupoo-scorpio.html'), SCORPIO);

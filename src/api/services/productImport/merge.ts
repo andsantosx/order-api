@@ -1,8 +1,10 @@
 import { Layer, PartialProduct, ProductData } from './types';
 
 export const MAX_IMAGES = 8;
+/** Álbum traz muito mais fotos; o teto protege a cota do ImgBB */
+export const MAX_ALBUM_IMAGES = 60;
 
-/** Camadas que trazem todas as fotos do produto: sem teto, e as fotos de outras camadas não somam */
+/** Camadas que trazem todas as fotos do produto: teto próprio, e as fotos de outras camadas não somam */
 const PHOTO_LAYERS: Layer[] = ['yupoo'];
 
 export function emptyProduct(): ProductData {
@@ -49,15 +51,24 @@ export function mergeProduct(target: ProductData, source: PartialProduct, layer:
 
   // Fotos e tamanhos somam: os dados abertos costumam trazer só o primeiro de cada
   const closed = target.layers.images !== undefined && PHOTO_LAYERS.includes(target.layers.images);
-  const unlimited = PHOTO_LAYERS.includes(layer);
+  const fromAlbum = PHOTO_LAYERS.includes(layer);
+  const limit = fromAlbum ? MAX_ALBUM_IMAGES : MAX_IMAGES;
+  let leftOut = 0;
   const known = new Set(target.images.map(imageKey));
   for (const image of closed ? [] : (source.images ?? [])) {
-    if (!unlimited && target.images.length >= MAX_IMAGES) break;
     const key = imageKey(image);
     if (known.has(key)) continue;
     known.add(key);
+    if (target.images.length >= limit) {
+      leftOut += 1;
+      continue;
+    }
     target.images.push(image);
     target.layers.images ??= layer;
+  }
+  if (fromAlbum && leftOut) {
+    const note = `${leftOut} fotos do álbum ficaram de fora (limite de ${limit})`;
+    target.notes = [...(target.notes ?? []), note];
   }
   const sizes = new Set(target.sizes.map((s) => s.toLowerCase()));
   for (const size of source.sizes ?? []) {

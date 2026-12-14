@@ -89,6 +89,8 @@ async function copyImage(
     ...request,
   });
   const { buffer, mimetype } = await toUploadable(response.body);
+  // Depois do corte a foto não sobe: ficaria órfã no ImgBB e gastaria cota
+  if (Date.now() >= cutoff) throw new Error('upload deadline');
   const uploaded = await uploadToImgBB(buffer, mimetype, fileName, { removeBackground: false });
   return uploaded.url;
 }
@@ -200,11 +202,12 @@ export class ProductImportService {
   }
 
   private async run(link: string) {
+    // Antes de tudo: o corte das fotos também conta o cold start e a consulta ao banco
+    const started = Date.now();
     parseSafeUrl(link);
     const sourceUrl = normalizeSourceUrl(link);
     await this.productService.assertNewSource(sourceUrl);
 
-    const started = Date.now();
     const extraction = await extractFromUrl(link, { deadline: started + FETCH_TOTAL_MS });
     const { data } = extraction;
 

@@ -25,6 +25,7 @@ import { AdminAuditLog } from '../../api/entities/AdminAuditLog';
 import { Product } from '../../api/entities/Product';
 import { User } from '../../api/entities/User';
 import { uploadToImgBB } from '../../api/services/ImageUploadService';
+import { transport } from '../../api/services/productImport/safeFetch';
 import { ProductService } from '../../api/services/ProductService';
 import { WishlistService } from '../../api/services/WishlistService';
 import { AddProductStatusAndSourceUrl1796730000000 } from '../../migrations/1796730000000-AddProductStatusAndSourceUrl';
@@ -67,6 +68,8 @@ describe('importação de produto por link', () => {
       'cdn.example.com/2.jpg': { type: 'image/jpeg', body: photo },
       'fornecedor.example.com/camisa': page('Camisa Importada'),
       'fornecedor.example.com/corrida': page('Camisa Corrida'),
+      'fornecedor.example.com/demorado-foto': page('Camisa Foto Demorada'),
+      'fornecedor.example.com/demorado-banco': page('Camisa Banco Demorado'),
       'fornecedor.example.com/sem-preco': page('Camisa Sem Preço', '', []),
       'fornecedor.example.com/sem-foto': {
         type: 'text/html',
@@ -213,6 +216,34 @@ describe('importação de produto por link', () => {
     expect(res.body.missing).toContainEqual({ field: 'images', reason: 'image_download_failed' });
     expect(network.requests).toContain('cdn.example.com/arte.svg');
     expect(uploadToImgBB).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a foto chega depois do corte', 'demorado-foto', 0, 60_000],
+    ['a consulta ao banco também conta no tempo', 'demorado-banco', 35_000, 20_000],
+  ])('não envia ao ImgBB quando %s', async (_, path, database, download) => {
+    jest.mocked(uploadToImgBB).mockClear();
+    const realNow = Date.now;
+    let elapsed = 0;
+    const clock = jest.spyOn(Date, 'now').mockImplementation(() => realNow() + elapsed);
+    const lookup = jest
+      .spyOn(ProductService.prototype, 'assertNewSource')
+      .mockImplementationOnce(async () => {
+        elapsed = database;
+      });
+    const send = jest.mocked(transport.request).getMockImplementation()!;
+    jest.mocked(transport.request).mockImplementation((url, options, onResponse) => {
+      if (url.host === 'cdn.example.com') elapsed = database + download;
+      return send(url, options, onResponse);
+    });
+
+    const res = await importUrl(`https://fornecedor.example.com/${path}`);
+    clock.mockRestore();
+    lookup.mockRestore();
+
+    expect(res.status).toBe(201);
+    expect(uploadToImgBB).not.toHaveBeenCalled();
+    expect(res.body.warnings).toContain('2 fotos não copiadas por tempo');
   });
 
   it('nome feito só de tags fica vazio e entra em missing', async () => {
