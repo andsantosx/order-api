@@ -151,8 +151,9 @@ export class WishlistService {
     log.info('Produto removido da wishlist', {
       userId,
       wishlistItemId,
-      productId: item.product.id,
-      productName: item.product.name,
+      // Vem vazio quando o produto foi excluído
+      productId: item.product?.id,
+      productName: item.product?.name,
     });
 
     return { message: 'Produto removido da wishlist com sucesso' };

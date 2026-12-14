@@ -191,7 +191,12 @@ Cria novo produto.
 Atualiza produto existente.
 
 #### DELETE `/products/:id` 🔒 Admin
-Remove produto.
+Exclui um produto em rascunho. A exclusão é lógica e libera o link de origem para nova importação.
+Dá para reverter limpando `deleted_at`, exceto se o mesmo link (`source_url`) já foi reimportado: aí o índice único `UQ_products_source_url` recusa a restauração.
+
+- `204`: excluído
+- `422` `{ "code": "NOT_DRAFT" }`: produto publicado, nada muda
+- `404`: não existe ou já foi excluído
 
 ---
 

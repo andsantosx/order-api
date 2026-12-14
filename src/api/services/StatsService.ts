@@ -199,6 +199,8 @@ export class StatsService {
         .select('orderItem.product_id', 'product_id')
         .addSelect('product.name', 'product_name')
         .addSelect('SUM(orderItem.quantity)', 'total_sold')
+        // Produto excluído depois da venda continua com nome no relatório
+        .withDeleted()
         .leftJoin('orderItem.product', 'product')
         .leftJoin('orderItem.order', 'order')
         .where('order.statusId IN (:...statuses)', {

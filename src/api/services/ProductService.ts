@@ -1,4 +1,5 @@
-import { In, QueryFailedError } from 'typeorm';
+import { In, IsNull, QueryFailedError } from 'typeorm';
+import { validate as isUuid } from 'uuid';
 import { PostgresQueryError } from '../../types/system';
 import { AppDataSource } from '../../data-source';
 import { Product } from '../entities/Product';
@@ -701,26 +702,35 @@ export class ProductService {
   }
 
   /**
-   * Remove um produto do sistema
+   * Exclusão lógica, só de rascunho. Reverter é limpar `deleted_at`, exceto se o mesmo link
+   * (`source_url`) já foi reimportado: aí o índice único `UQ_products_source_url` recusa a
+   * restauração.
    *
-   * @param id - ID do produto a ser removido
-   * @returns Mensagem de sucesso
-   * @throws {AppError} 404 - Se o produto não for encontrado
-   *
-   * @example
-   * await productService.delete('uuid-123');
+   * @throws {AppError} 404 - Se o produto não existe ou já foi excluído
+   * @throws {AppError} 422 NOT_DRAFT - Se o produto está publicado
    */
-  async delete(id: string) {
-    const product = await this.productRepository.findOneBy({ id });
-    if (!product) {
-      log.warn('Produto não encontrado para remoção', { productId: id });
-      throw new AppError(ERROR_MESSAGES.PRODUCT_NOT_FOUND, HTTP_STATUS.NOT_FOUND);
+  async delete(id: string): Promise<void> {
+    if (isUuid(id)) {
+      // O status vai no próprio UPDATE: publicar ao mesmo tempo não escapa do filtro
+      const { affected } = await this.productRepository.softDelete({
+        id,
+        status: PRODUCT_STATUS.DRAFT,
+        deletedAt: IsNull(),
+      });
+      if (affected) {
+        log.info('Rascunho excluído', { productId: id });
+        return;
+      }
+      if (await this.productRepository.findOneBy({ id })) {
+        throw new AppError(
+          'Só é possível excluir produto em rascunho.',
+          HTTP_STATUS.UNPROCESSABLE_ENTITY,
+          true,
+          'NOT_DRAFT',
+        );
+      }
     }
-
-    await this.productRepository.remove(product);
-
-    log.info('Produto deletado', { productId: id, productName: product.name });
-
-    return { message: 'Produto deletado com sucesso' };
+    log.warn('Produto não encontrado para remoção', { productId: id });
+    throw new AppError(ERROR_MESSAGES.PRODUCT_NOT_FOUND, HTTP_STATUS.NOT_FOUND);
   }
 }
