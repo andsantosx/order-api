@@ -8,6 +8,12 @@ export function normalizeSourceUrl(raw: string): string {
   for (const key of [...url.searchParams.keys()]) {
     if (TRACKING_PARAM.test(key)) url.searchParams.delete(key);
   }
+  // Álbum da Yupoo: uid, isSubCate e referrercate não mudam o álbum
+  const album = url.hostname.endsWith('.yupoo.com') ? url.pathname.match(/^\/albums\/(\d+)/) : null;
+  if (album) {
+    url.pathname = `/albums/${album[1]}`;
+    url.search = '';
+  }
   url.searchParams.sort();
   url.pathname = url.pathname.replace(/\/+$/, '') || '/';
   return url.toString().replace(/\/(?=\?|$)/, '');

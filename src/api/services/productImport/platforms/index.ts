@@ -4,6 +4,7 @@ import { nuvemshop } from './nuvemshop';
 import { shopify } from './shopify';
 import { vtex } from './vtex';
 import { woocommerce } from './woocommerce';
+import { yupoo } from './yupoo';
 
 export const PLATFORM_READERS: PlatformReader[] = [
   shopify,
@@ -11,4 +12,5 @@ export const PLATFORM_READERS: PlatformReader[] = [
   nuvemshop,
   woocommerce,
   mercadolivre,
+  yupoo,
 ];

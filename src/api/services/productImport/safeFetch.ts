@@ -194,10 +194,15 @@ export interface SafeFetchOptions {
   onBytes?: (bytes: number) => void;
   /** Devolve 4xx/5xx em vez de lançar (o navegador precisa repassar o status) */
   anyStatus?: boolean;
+  /** Cabeçalhos extras; só vão ao host pedido, nunca a um redirecionamento para outro host */
+  headers?: Record<string, string>;
+  /** User-Agent próprio (ex.: foto de loja que bloqueia o agente do importador) */
+  userAgent?: string;
 }
 
 export async function safeFetch(rawUrl: string, options: SafeFetchOptions): Promise<SafeResponse> {
   let url = parseSafeUrl(rawUrl);
+  const firstHost = url.hostname;
 
   for (let redirects = 0; ; redirects++) {
     const budget = Math.min(REQUEST_TIMEOUT_MS, options.deadline - Date.now());
@@ -217,10 +222,11 @@ export async function safeFetch(rawUrl: string, options: SafeFetchOptions): Prom
         url,
         addresses,
         {
-          'User-Agent': USER_AGENT,
+          'User-Agent': options.userAgent ?? USER_AGENT,
           Accept: options.accept ?? '*/*',
           'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.5',
           'Accept-Encoding': 'gzip, deflate, br',
+          ...(options.headers && url.hostname === firstHost ? options.headers : {}),
         },
         signal,
       );

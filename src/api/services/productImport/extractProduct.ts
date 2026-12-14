@@ -19,11 +19,17 @@ export function extractProduct(
   target: ProductData = emptyProduct(),
 ): ProductData {
   const page = loadPage(html, pageUrl);
+  // Leitor autoritativo (ex.: álbum da Yupoo) vem antes: o título e as fotos dele são os certos
+  for (const reader of PLATFORM_READERS) {
+    if (reader.authoritative && reader.fromHtml && reader.matches(page)) {
+      mergeProduct(target, reader.fromHtml(page), reader.layer);
+    }
+  }
   mergeProduct(target, readJsonLd(page), 'json-ld');
   mergeProduct(target, readOpenGraph(page), 'opengraph');
   mergeProduct(target, readMeta(page), 'meta');
   for (const reader of PLATFORM_READERS) {
-    if (reader.fromHtml && reader.matches(page)) {
+    if (!reader.authoritative && reader.fromHtml && reader.matches(page)) {
       mergeProduct(target, reader.fromHtml(page), reader.layer);
     }
   }

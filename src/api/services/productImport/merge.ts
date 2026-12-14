@@ -2,6 +2,9 @@ import { Layer, PartialProduct, ProductData } from './types';
 
 export const MAX_IMAGES = 8;
 
+/** Camadas que trazem todas as fotos do produto: sem teto, e as fotos de outras camadas não somam */
+const PHOTO_LAYERS: Layer[] = ['yupoo'];
+
 export function emptyProduct(): ProductData {
   return { images: [], sizes: [], variants: [], layers: {} };
 }
@@ -13,6 +16,8 @@ export function imageKey(image: string): string {
   const url = new URL(image);
   const mercadoLivre = url.pathname.match(/\d+-ML[A-Z]\d+_\d+/)?.[0];
   if (url.hostname.endsWith('mlstatic.com') && mercadoLivre) return mercadoLivre;
+  // Yupoo: a foto grande, a origem e a miniatura são o mesmo arquivo na mesma pasta do álbum
+  if (url.hostname === 'photo.yupoo.com') return url.pathname.split('/').slice(0, 3).join('/');
 
   let path = url.pathname
     .replace(/_(\d+x\d*|\d*x\d+|grande|large|medium|master|compact|small)(?=\.\w+$)/i, '')
@@ -43,9 +48,11 @@ export function mergeProduct(target: ProductData, source: PartialProduct, layer:
   target.priceVaries ||= source.priceVaries;
 
   // Fotos e tamanhos somam: os dados abertos costumam trazer só o primeiro de cada
+  const closed = target.layers.images !== undefined && PHOTO_LAYERS.includes(target.layers.images);
+  const unlimited = PHOTO_LAYERS.includes(layer);
   const known = new Set(target.images.map(imageKey));
-  for (const image of source.images ?? []) {
-    if (target.images.length >= MAX_IMAGES) break;
+  for (const image of closed ? [] : (source.images ?? [])) {
+    if (!unlimited && target.images.length >= MAX_IMAGES) break;
     const key = imageKey(image);
     if (known.has(key)) continue;
     known.add(key);
@@ -60,4 +67,5 @@ export function mergeProduct(target: ProductData, source: PartialProduct, layer:
     target.layers.sizes ??= layer;
   }
   if (!target.variants.length && source.variants?.length) target.variants = source.variants;
+  if (source.notes?.length) target.notes = [...(target.notes ?? []), ...source.notes];
 }
