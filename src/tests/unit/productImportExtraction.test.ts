@@ -1,4 +1,5 @@
-import { extractProduct } from '../../api/services/productImport/extractProduct';
+import { extractProduct, loadPage } from '../../api/services/productImport/extractProduct';
+import { woocommerce } from '../../api/services/productImport/platforms/woocommerce';
 import {
   extractFromUrl,
   NoProductError,
@@ -11,6 +12,7 @@ import { fakeNetwork, fixture, htmlRoute } from '../utils/fakeNetwork';
 
 const PAGE = 'https://loja.example.com/produto';
 const extract = (name: string, url = PAGE) => extractProduct(fixture(name), url);
+const emptyPage = (path: string) => loadPage('', `https://loja.example.com${path}`);
 const json = (name: string) => ({ type: 'application/json', body: fixture(name) });
 
 let network: ReturnType<typeof fakeNetwork> | undefined;
@@ -226,6 +228,25 @@ describe('leitores de plataforma (camada 2)', () => {
     ]);
     expect(data.sizes).toEqual(['G', 'GG', 'M', 'P']);
     expect(data.variants).toEqual([{ size: 'M', color: 'Off-white' }]);
+  });
+
+  it.each([
+    ['Cor', true],
+    ['Cores', true],
+    ['Color', true],
+    [' Colour ', true],
+    ['Corte', false],
+    ['Cordão', false],
+  ])('WooCommerce: o atributo "%s" é cor? %s', async (name, isColor) => {
+    const product = await woocommerce.fromApi!(emptyPage('/produto/x'), async () => [
+      {
+        slug: 'x',
+        attributes: [{ name, terms: [{ name: 'Azul', slug: 'azul' }] }],
+        variations: [{ attributes: [{ name, value: 'azul' }] }],
+      },
+    ]);
+
+    expect(product.variants).toEqual(isColor ? [{ color: 'Azul' }] : []);
   });
 
   it('reconhece a mesma foto em tamanhos diferentes', () => {

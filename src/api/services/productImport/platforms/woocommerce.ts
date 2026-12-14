@@ -10,7 +10,7 @@ import {
   SIZE_OPTION_NAME,
 } from '../values';
 
-const COLOR_OPTION_NAME = /^(cor|color)/i;
+const COLOR_OPTION_NAME = /^\s*(cor(es)?|colou?r)\s*$/i;
 
 function htmlVariants(page: Page): PartialProduct {
   const raw = page.root
