@@ -14,7 +14,7 @@ const albumPage = (name: string, url = SCORPIO) => loadPage(fixture(name), url);
 describe('Yupoo: leitor do álbum', () => {
   it('usa o título do álbum como nome, sem o sufixo do site', () => {
     const data = extractProduct(fixture('yupoo-scorpio.html'), SCORPIO);
-    expect(data.name).toMatch(/^￥158 A⭐⭐T⭐⭐YX T-SHIRT/);
+    expect(data.name).toMatch(/^A⭐⭐T⭐⭐YX T-SHIRT/);
     expect(data.name).not.toMatch(/相册|Supplier Product Catalog/);
   });
 
@@ -64,6 +64,31 @@ describe('Yupoo: teto de fotos', () => {
   });
 });
 
+describe('Yupoo: preço no começo do título', () => {
+  const titled = (title: string) =>
+    extractProduct(fixture('yupoo-scorpio.html').replace(/￥158[^<"]*/g, title), SCORPIO);
+
+  it.each([
+    '￥158 Camisa Retrô',
+    '¥158 - Camisa Retrô',
+    'CNY 158 | Camisa Retrô',
+    'US$ 20: Camisa Retrô',
+    '$20 / Camisa Retrô',
+    '￥158-￥168 Camisa Retrô',
+    'R$ 120,00 – Camisa Retrô',
+  ])('tira o preço e o separador de "%s"', (title) => {
+    expect(titled(title).name).toBe('Camisa Retrô');
+  });
+
+  it('o preço tirado do título continua no aviso', () => {
+    expect(titled('$20 Camisa Retrô').notes).toEqual(['preço em outra moeda: $20']);
+  });
+
+  it.each(['Camisa 2026 ￥158', '158 Camisa Retrô', '￥158'])('mantém "%s"', (title) => {
+    expect(titled(title).name).toBe(title);
+  });
+});
+
 describe('Yupoo: preço', () => {
   it('preço em yuan não é convertido: fica faltando, com o texto achado', () => {
     const data = extractProduct(fixture('yupoo-scorpio.html'), SCORPIO);
@@ -96,7 +121,14 @@ describe('Yupoo: link do álbum', () => {
     const plain = normalizeSourceUrl(SCORPIO);
     const withParams = normalizeSourceUrl(`${SCORPIO}?uid=1&isSubCate=false&referrercate=4970118`);
     expect(withParams).toBe(plain);
-    expect(plain).toBe(SCORPIO);
+    // Sem uid=1 a Yupoo responde 404
+    expect(plain).toBe(`${SCORPIO}?uid=1`);
+  });
+
+  it('usa sempre https e uid=1, seja o que for que vier no link', () => {
+    expect(normalizeSourceUrl(`${SCORPIO.replace('https:', 'http:')}/?uid=7#fotos`)).toBe(
+      `${SCORPIO}?uid=1`,
+    );
   });
 
   it('as fotos da mesma pasta do álbum têm a mesma chave (grande e original)', () => {

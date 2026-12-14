@@ -164,6 +164,32 @@ describe('importação de produto por link', () => {
     expect(res.body).toMatchObject({ code: 'DUPLICATE_SOURCE', productId: draftId });
   });
 
+  it('álbum da Yupoo: o link sem parâmetros importa e com parâmetros é o mesmo produto', async () => {
+    const album = 'https://loja.x.yupoo.com/albums/555';
+    routes['loja.x.yupoo.com/albums/555?uid=1'] = {
+      body:
+        '<h1 class="showalbumheader__gallerytitle">￥158 Camisa Yupoo</h1>' +
+        '<img class="image__img" data-src="https://photo.yupoo.com/loja/a1/big.jpg">',
+    };
+    routes['photo.yupoo.com/loja/a1/big.jpg'] = routes['cdn.example.com/1.jpg'];
+
+    const first = await importUrl(album);
+    const second = await importUrl(`${album}?uid=1&isSubCate=false&referrercate=4970118`);
+
+    expect(first.status).toBe(201);
+    expect(first.body.product).toMatchObject({
+      name: 'Camisa Yupoo',
+      sourceUrl: `${album}?uid=1`,
+    });
+    expect(first.body.product.images).toHaveLength(1);
+    expect(first.body.warnings).toEqual(expect.arrayContaining([expect.stringContaining('￥158')]));
+    expect(second.status).toBe(409);
+    expect(second.body).toMatchObject({
+      code: 'DUPLICATE_SOURCE',
+      productId: first.body.product.id,
+    });
+  });
+
   it('na corrida entre dois imports, o índice único decide e responde 409', async () => {
     const url = 'https://fornecedor.example.com/corrida';
     const first = await importUrl(url);

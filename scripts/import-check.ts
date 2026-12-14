@@ -84,6 +84,7 @@ async function main(urls: string[]) {
   }
   // Só depois do env acima
   const { extractFromUrl } = await import('../src/api/services/productImport/extractFromUrl');
+  const { fetchTarget } = await import('../src/api/services/productImport/normalizeUrl');
 
   const rows: string[][] = [
     ['campo'],
@@ -98,8 +99,9 @@ async function main(urls: string[]) {
     let host = url.slice(0, 40);
     try {
       host = new URL(url).hostname;
-      const extraction = await extractFromUrl(url);
-      const download = await downloadPhotos(extraction.data.images, url, started);
+      const target = fetchTarget(url);
+      const extraction = await extractFromUrl(target);
+      const download = await downloadPhotos(extraction.data.images, target, started);
       cells = [
         ...FIELDS.map((field) => describe(extraction, field)),
         download,

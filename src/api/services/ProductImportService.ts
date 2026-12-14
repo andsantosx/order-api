@@ -16,7 +16,7 @@ import {
 } from './productImport/extractFromUrl';
 import { imageTypeOf } from './productImport/imageType';
 import { runPool } from './productImport/pool';
-import { normalizeSourceUrl } from './productImport/normalizeUrl';
+import { fetchTarget, normalizeSourceUrl } from './productImport/normalizeUrl';
 import { FetchError, MAX_IMAGE_BYTES, parseSafeUrl, safeFetch } from './productImport/safeFetch';
 import { MissingEntry } from './productImport/types';
 import { yupooPhotoRequest } from './productImport/platforms/yupoo';
@@ -208,7 +208,9 @@ export class ProductImportService {
     const sourceUrl = normalizeSourceUrl(link);
     await this.productService.assertNewSource(sourceUrl);
 
-    const extraction = await extractFromUrl(link, { deadline: started + FETCH_TOTAL_MS });
+    const extraction = await extractFromUrl(fetchTarget(link), {
+      deadline: started + FETCH_TOTAL_MS,
+    });
     const { data } = extraction;
 
     const { sizeIds, unknownSizes } = await this.matchSizes(data.sizes);
