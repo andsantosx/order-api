@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { ProductFilters, ProductService } from '../services/ProductService';
 import { ProductImportService } from '../services/ProductImportService';
 import { normalizeSourceUrl } from '../services/productImport/normalizeUrl';
-import { PRODUCT_STATUS } from '../../constants';
+import { HTTP_STATUS, PRODUCT_STATUS } from '../../constants';
 import { injectable, inject } from 'tsyringe';
 
 /** Lê os filtros da query string */
@@ -212,13 +212,13 @@ export class ProductController {
   }
 
   /**
-   * Remove um produto pelo ID.
+   * Exclui (de forma reversível) um produto em rascunho.
    */
   async delete(req: Request, res: Response, next: NextFunction) {
     try {
       const { id } = req.params;
-      const result = await this.productService.delete(id as string);
-      res.json(result);
+      await this.productService.delete(id as string);
+      res.status(HTTP_STATUS.NO_CONTENT).send();
     } catch (error) {
       next(error);
     }

@@ -76,6 +76,8 @@ export class OrderService {
 
     const query = this.orderRepository
       .createQueryBuilder('o')
+      // Só Product tem exclusão lógica: o pedido continua mostrando o que foi comprado
+      .withDeleted()
       .leftJoinAndSelect('o.user', 'user')
       .leftJoinAndSelect('o.items', 'items')
       .leftJoinAndSelect('items.product', 'product')
@@ -168,6 +170,7 @@ export class OrderService {
   private async findWithDetails(id: string): Promise<Order> {
     const order = await this.orderRepository.findOne({
       where: { id },
+      withDeleted: true,
       relations: [
         'user',
         'items',

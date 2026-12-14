@@ -191,7 +191,11 @@ Cria novo produto.
 Atualiza produto existente.
 
 #### DELETE `/products/:id` 🔒 Admin
-Remove produto.
+Exclui um produto em rascunho. A exclusão é lógica (reversível) e libera o link de origem para nova importação.
+
+- `204`: excluído
+- `422` `{ "code": "NOT_DRAFT" }`: produto publicado, nada muda
+- `404`: não existe ou já foi excluído
 
 ---
 
