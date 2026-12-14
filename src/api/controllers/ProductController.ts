@@ -1,62 +1,99 @@
 import { Request, Response, NextFunction } from 'express';
-import { ProductService } from '../services/ProductService';
+import { ProductFilters, ProductService } from '../services/ProductService';
+import { ProductImportService } from '../services/ProductImportService';
+import { normalizeSourceUrl } from '../services/productImport/normalizeUrl';
+import { PRODUCT_STATUS } from '../../constants';
 import { injectable, inject } from 'tsyringe';
+
+/** Lê os filtros da query string */
+function parseFilters(req: Request): ProductFilters {
+  const {
+    categories,
+    brands,
+    sizes,
+    page,
+    limit,
+    search,
+    minPrice,
+    maxPrice,
+    sort,
+    sortBy,
+    isFeatured,
+  } = req.query;
+  const pageNum = Math.max(1, page ? parseInt(page as string) : 1);
+  const limitNum = Math.max(1, limit ? parseInt(limit as string) : 20);
+
+  // Helper to ensure array and handle comma separated strings
+  const toArray = (val: unknown): string[] | undefined => {
+    if (!val) return undefined;
+    if (typeof val === 'string') {
+      return val.includes(',') ? val.split(',') : [val];
+    }
+    if (Array.isArray(val)) {
+      return val.reduce((acc: string[], curr) => {
+        if (typeof curr === 'string') {
+          if (curr.includes(',')) acc.push(...curr.split(','));
+          else acc.push(curr);
+        }
+        return acc;
+      }, []);
+    }
+    return undefined;
+  };
+
+  return {
+    categories: toArray(categories),
+    brands: toArray(brands),
+    sizes: toArray(sizes),
+    sortBy: (sort || sortBy) as string,
+    page: pageNum,
+    limit: limitNum,
+    search: search as string,
+    minPrice: minPrice ? Number(minPrice) : undefined,
+    maxPrice: maxPrice ? Number(maxPrice) : undefined,
+    isFeatured: isFeatured !== undefined ? isFeatured === 'true' : undefined,
+  };
+}
 
 @injectable()
 export class ProductController {
   /**
-   * Retorna produtos com paginação e filtro de categoria.
+   * Retorna os produtos publicados, com paginação e filtros.
    * Query Params: categories (string | string[]), sizes (string | string[]), page, limit, search, minPrice, maxPrice, sort.
    */
   async getAll(req: Request, res: Response, next: NextFunction) {
     try {
-      const {
-        categories,
-        brands,
-        sizes,
-        page,
-        limit,
-        search,
-        minPrice,
-        maxPrice,
-        sort,
-        sortBy,
-        isFeatured,
-      } = req.query;
-      const pageNum = Math.max(1, page ? parseInt(page as string) : 1);
-      const limitNum = Math.max(1, limit ? parseInt(limit as string) : 20);
+      const products = await this.productService.getAll(parseFilters(req));
+      res.json(products);
+    } catch (error) {
+      next(error);
+    }
+  }
 
-      // Helper to ensure array and handle comma separated strings
-      const toArray = (val: unknown): string[] | undefined => {
-        if (!val) return undefined;
-        if (typeof val === 'string') {
-          return val.includes(',') ? val.split(',') : [val];
-        }
-        if (Array.isArray(val)) {
-          return val.reduce((acc: string[], curr) => {
-            if (typeof curr === 'string') {
-              if (curr.includes(',')) acc.push(...curr.split(','));
-              else acc.push(curr);
-            }
-            return acc;
-          }, []);
-        }
-        return undefined;
-      };
-
+  /**
+   * Lista do admin: inclui rascunhos. Query extra: status=all|draft|published.
+   */
+  async getAllAdmin(req: Request, res: Response, next: NextFunction) {
+    try {
+      const { status } = req.query;
       const products = await this.productService.getAll({
-        categories: toArray(categories),
-        brands: toArray(brands),
-        sizes: toArray(sizes),
-        sortBy: (sort || sortBy) as string,
-        page: pageNum,
-        limit: limitNum,
-        search: search as string,
-        minPrice: minPrice ? Number(minPrice) : undefined,
-        maxPrice: maxPrice ? Number(maxPrice) : undefined,
-        isFeatured: isFeatured !== undefined ? isFeatured === 'true' : undefined,
+        ...parseFilters(req),
+        status:
+          status === PRODUCT_STATUS.DRAFT || status === PRODUCT_STATUS.PUBLISHED ? status : 'all',
       });
       res.json(products);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Importa um produto pelo link e o cria como rascunho.
+   */
+  async importFromUrl(req: Request, res: Response, next: NextFunction) {
+    try {
+      const result = await this.productImportService.importFromUrl(req.body.url);
+      res.status(201).json(result);
     } catch (error) {
       next(error);
     }
@@ -80,7 +117,7 @@ export class ProductController {
   async getOne(req: Request, res: Response, next: NextFunction) {
     try {
       const { id } = req.params;
-      const product = await this.productService.getOne(id as string);
+      const product = await this.productService.getOne(id as string, req.user?.isAdmin === true);
       res.json(product);
     } catch (error) {
       next(error);
@@ -107,6 +144,8 @@ export class ProductController {
         images,
         isFeatured,
         isCustomizable,
+        status,
+        sourceUrl,
       } = req.body;
 
       const finalPrice = priceCents ?? price_cents;
@@ -127,6 +166,7 @@ export class ProductController {
         images,
         isFeatured,
         isCustomizable,
+        { status, sourceUrl: sourceUrl ? normalizeSourceUrl(sourceUrl) : undefined },
       );
       res.status(201).json(product);
     } catch (error) {
@@ -184,5 +224,8 @@ export class ProductController {
     }
   }
 
-  constructor(@inject(ProductService) private productService: ProductService) {}
+  constructor(
+    @inject(ProductService) private productService: ProductService,
+    @inject(ProductImportService) private productImportService: ProductImportService,
+  ) {}
 }

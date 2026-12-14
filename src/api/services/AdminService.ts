@@ -3,6 +3,7 @@ import { Order, OrderStatus } from '../entities/Order';
 import { Product } from '../entities/Product';
 import { log } from '../../config/logger';
 import { injectable } from 'tsyringe';
+import { PRODUCT_STATUS } from '../../constants';
 
 @injectable()
 export class AdminService {
@@ -40,7 +41,9 @@ export class AdminService {
     const totalOrders = await qbOrders.getCount();
 
     // Total de produtos
-    const totalProducts = await this.productRepository.count();
+    const totalProducts = await this.productRepository.countBy({
+      status: PRODUCT_STATUS.PUBLISHED,
+    });
 
     // Pedidos recentes (últimos 5) com relação status carregada
     const qbRecent = this.orderRepository

@@ -202,3 +202,21 @@ export const imageUploadLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
 });
+
+/**
+ * Rate Limiter para importação de produto por link
+ * Cada import busca a página, as fotos e pode abrir o navegador
+ *
+ * Aplicar em:
+ * - POST /api/products/import
+ */
+export const productImportLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000, // 1 hora
+  max: 30,
+  message: {
+    status: 'error',
+    message: 'Limite de importações atingido. Tente novamente em 1 hora.',
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+});

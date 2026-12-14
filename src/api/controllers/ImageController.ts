@@ -9,7 +9,10 @@ export class ImageController {
    */
   async getByProduct(req: Request, res: Response, _next: NextFunction) {
     const { productId } = req.params;
-    const images = await this.imageService.getByProduct(productId as string);
+    const images = await this.imageService.getByProduct(
+      productId as string,
+      req.user?.isAdmin === true,
+    );
     res.json(images);
   }
 

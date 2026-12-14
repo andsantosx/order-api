@@ -5,7 +5,8 @@ import { executeInTransaction } from '../../utils/transaction';
 import { log } from '../../config/logger';
 import { injectable } from 'tsyringe';
 import { AppError } from '../middlewares/errorHandler';
-import { HTTP_STATUS } from '../../constants';
+import { HTTP_STATUS, PRODUCT_STATUS } from '../../constants';
+import { In } from 'typeorm';
 
 export interface ISyncCartItem {
   productId: string;
@@ -25,7 +26,7 @@ export class CartService {
    */
   async getCart(userId: string): Promise<CartItem[]> {
     return this.cartRepository.find({
-      where: { userId },
+      where: { userId, product: { status: PRODUCT_STATUS.PUBLISHED } },
       relations: ['product', 'product.images', 'product.category', 'product.brand'],
     });
   }
@@ -42,7 +43,10 @@ export class CartService {
     // Valida se os produtos existem no banco
     if (items.length > 0) {
       const productIds = [...new Set(items.map((i) => i.productId))];
-      const productsFound = await this.productRepository.findByIds(productIds);
+      const productsFound = await this.productRepository.findBy({
+        id: In(productIds),
+        status: PRODUCT_STATUS.PUBLISHED,
+      });
 
       if (productsFound.length !== productIds.length) {
         log.warn(

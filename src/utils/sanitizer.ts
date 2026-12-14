@@ -12,6 +12,19 @@ function stripHtml(input: string): string {
     .trim();
 }
 
+const HTML_ENTITIES: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+};
+
+/** Para pôr um valor de fora dentro de HTML (e-mails) */
+export function escapeHtml(input: string): string {
+  return input.replace(/[&<>"']/g, (char) => HTML_ENTITIES[char]);
+}
+
 /**
  * Trunca uma string para um comprimento máximo
  */
