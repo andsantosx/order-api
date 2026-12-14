@@ -372,6 +372,54 @@ Lista logs de auditoria de ações administrativas.
 
 ### 📊 Estatísticas (`/api/admin/stats`) 🔒 Admin
 
+#### GET `/admin/stats/overview`
+Painel "Visão Geral". Cartões, gráficos e lista usam o mesmo conjunto de pedidos. Valores em centavos.
+
+**Query (tudo opcional):**
+
+| Parâmetro | Valor | Regra |
+|---|---|---|
+| `from`, `to` | `YYYY-MM-DD` | Dias fechados de Brasília (`America/Sao_Paulo`), entre 2000 e 2100. Sem os dois: tudo. Só um deles deixa o período aberto na outra ponta. |
+| `status` | `1` a `8` | Restringe o conjunto a esse status. |
+| `includeCancelled` | `true` \| `false` | Junta canceladas (6) e reembolsadas (7). Padrão: `false`. |
+| `payment` | `pix` \| `boleto` \| `cartao` | Forma de pagamento. |
+| `search` | até 100 caracteres | Início do número do pedido, nome ou e-mail. Vale só para `recentOrders`. |
+| `page`, `limit` | inteiros | Paginação de `recentOrders`. Padrão 1 e 10; `limit` acima de 50 vira 50. |
+
+Parâmetro inválido ou `from` depois de `to` responde `400`; sem login `401`; sem ser admin `403`.
+
+**O que cada campo conta** ("pagos" = conjunto com status 3, 4, 5 ou 8):
+- `paidRevenue`, `paidOrders`, `averageTicket`, `salesByDay`, `byPayment`, `topProducts`: pagos.
+- `awaitingPayment`: status 1 e 2 do conjunto. `toShip`: status 3 e 8 do conjunto.
+- `couponOrders`, `discountTotal`, `byStatus`: conjunto.
+- `cancelledOrRefunded`: status 6 e 7 no período e forma de pagamento, mesmo fora do conjunto.
+- `publishedProducts`, `draftProducts`: não dependem dos filtros; excluídos não contam.
+- `salesByDay` traz todos os dias, inclusive zerados. Sem `from`, começa no primeiro pedido do conjunto; sem `to`, vai até hoje.
+- `topProducts`: até 10, por unidades; `revenue` é a soma dos itens, antes do cupom.
+
+**Response (200)**:
+```json
+{
+  "period": { "from": "2026-03-01", "to": "2026-03-31", "timezone": "America/Sao_Paulo" },
+  "cards": {
+    "paidRevenue": 23000, "paidOrders": 4, "averageTicket": 5750,
+    "awaitingPayment": 2, "toShip": 2, "cancelledOrRefunded": 2,
+    "couponOrders": 1, "discountTotal": 500,
+    "publishedProducts": 2, "draftProducts": 1
+  },
+  "salesByDay": [{ "date": "2026-03-01", "revenue": 0, "orders": 0 }],
+  "byStatus": [{ "statusId": 5, "count": 1 }],
+  "byPayment": [{ "method": "pix", "revenue": 10000, "orders": 1 }],
+  "topProducts": [{ "productId": "uuid", "name": "Camisa", "units": 3, "revenue": 14000 }],
+  "recentOrders": {
+    "data": [{ "id": "uuid", "customerName": "Nome", "createdAt": "2026-03-12T02:00:00.000Z", "totalAmount": 5000, "statusId": 3, "paymentMethod": "boleto" }],
+    "total": 1, "page": 1, "limit": 10
+  }
+}
+```
+
+`byPayment.method` e `paymentMethod` também podem ser `outro` (sem forma registrada ou não reconhecida).
+
 #### GET `/admin/stats/dashboard`
 Retorna métricas do dashboard.
 

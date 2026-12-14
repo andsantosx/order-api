@@ -1,5 +1,7 @@
 import { Request, Response } from 'express';
 import { StatsService, StatsPeriod } from '../services/StatsService';
+import { StatsOverviewService } from '../services/StatsOverviewService';
+import type { StatsOverviewQuery } from '../schemas/statsSchemas';
 import { log } from '../../config/logger';
 import { injectable, inject } from 'tsyringe';
 
@@ -21,6 +23,15 @@ export class StatsController {
       log.error('Erro ao buscar estatísticas gerais', { error });
       throw error;
     }
+  }
+
+  /**
+   * GET /api/admin/stats/overview
+   * Painel "Visão Geral" com filtros; a query já chega validada
+   */
+  async getDashboard(req: Request, res: Response) {
+    const filters = req.query as unknown as StatsOverviewQuery;
+    return res.json(await this.statsOverviewService.getOverview(filters));
   }
 
   /**
@@ -84,5 +95,8 @@ export class StatsController {
     }
   }
 
-  constructor(@inject(StatsService) private statsService: StatsService) {}
+  constructor(
+    @inject(StatsService) private statsService: StatsService,
+    @inject(StatsOverviewService) private statsOverviewService: StatsOverviewService,
+  ) {}
 }
