@@ -37,6 +37,8 @@ export interface PartialProduct {
   name?: string;
   description?: string;
   priceCents?: number;
+  /** A origem cobra preços diferentes conforme a variação */
+  priceVaries?: boolean;
   currency?: string;
   images?: string[];
   sizes?: string[];

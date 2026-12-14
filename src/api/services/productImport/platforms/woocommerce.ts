@@ -10,6 +10,8 @@ import {
   SIZE_OPTION_NAME,
 } from '../values';
 
+const COLOR_OPTION_NAME = /^(cor|color)/i;
+
 function htmlVariants(page: Page): PartialProduct {
   const raw = page.root
     .querySelector('[data-product_variations]')
@@ -45,6 +47,37 @@ function htmlVariants(page: Page): PartialProduct {
   };
 }
 
+/** Tamanhos e cores dos atributos; as variações da Store API citam os termos pelo slug */
+function apiOptions(product: Record<string, unknown>): PartialProduct {
+  const attributes = asArray(product.attributes).filter(isRecord);
+  const terms = (pattern: RegExp) =>
+    attributes
+      .filter((a) => pattern.test(String(a.name)))
+      .flatMap((a) => asArray(a.terms).filter(isRecord));
+  const sizeTerms = terms(SIZE_OPTION_NAME);
+  const colorTerms = terms(COLOR_OPTION_NAME);
+  const sizes = sizeTerms
+    .map((term) => normalizeSize(term.name))
+    .filter((size): size is string => Boolean(size));
+
+  const variants = asArray(product.variations)
+    .filter(isRecord)
+    .map((variation): Variant => {
+      const values = asArray(variation.attributes).filter(isRecord);
+      const termName = (pattern: RegExp, list: Record<string, unknown>[]) => {
+        const slug = values.find((v) => pattern.test(String(v.name)))?.value;
+        return list.find((term) => term.slug === slug)?.name;
+      };
+      return {
+        size: normalizeSize(termName(SIZE_OPTION_NAME, sizeTerms)),
+        color: cleanText(termName(COLOR_OPTION_NAME, colorTerms)),
+      };
+    })
+    .filter((v) => v.size || v.color);
+
+  return { sizes, variants };
+}
+
 /** Atributos do formulário na página e Store API pública do WooCommerce */
 export const woocommerce: PlatformReader = {
   layer: 'woocommerce',
@@ -59,29 +92,27 @@ export const woocommerce: PlatformReader = {
     );
     const product = asArray(data)
       .filter(isRecord)
-      .find((p) => p.slug === undefined || p.slug === slug);
+      // A variação tem o mesmo slug do produto e costuma vir antes dele
+      .find((p) => p.type !== 'variation' && (p.slug === undefined || p.slug === slug));
     if (!product) return {};
 
     const prices = isRecord(product.prices) ? product.prices : {};
+    const range = isRecord(prices.price_range) ? prices.price_range : {};
     const minorUnit = Number(prices.currency_minor_unit ?? 2);
-    const amount = Number(prices.price) / 10 ** minorUnit;
-    const sizes = asArray(product.attributes)
-      .filter(isRecord)
-      .filter((a) => SIZE_OPTION_NAME.test(String(a.name)))
-      .flatMap((a) => asArray(a.terms).filter(isRecord))
-      .map((term) => normalizeSize(term.name))
-      .filter((size): size is string => Boolean(size));
+    // Produto com variações vale "a partir de"
+    const amount = Number(range.min_amount ?? prices.price) / 10 ** minorUnit;
 
     return {
       name: cleanText(product.name),
       description: cleanText(product.description) ?? cleanText(product.short_description),
       priceCents: parsePriceToCents(amount),
+      priceVaries: range.min_amount !== range.max_amount,
       currency: typeof prices.currency_code === 'string' ? prices.currency_code : undefined,
       images: asArray(product.images)
         .filter(isRecord)
         .map((image) => absoluteUrl(image.src, page.url))
         .filter((image): image is string => Boolean(image)),
-      sizes,
+      ...apiOptions(product),
     };
   },
 };

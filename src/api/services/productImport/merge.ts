@@ -40,6 +40,7 @@ export function mergeProduct(target: ProductData, source: PartialProduct, layer:
     target.layers.price = layer;
   }
   target.currency ??= source.currency;
+  target.priceVaries ||= source.priceVaries;
 
   // Fotos e tamanhos somam: os dados abertos costumam trazer só o primeiro de cada
   const known = new Set(target.images.map(imageKey));

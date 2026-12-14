@@ -130,6 +130,35 @@ describe('leitores de plataforma (camada 2)', () => {
     });
   });
 
+  it('estado embutido: lê os tamanhos do seletor separado do produto', () => {
+    const state = {
+      record: {
+        groupView: {
+          groupOneId: 'color',
+          groupTwoId: 'size',
+          groupOne: [
+            {
+              name: 'Preto',
+              type: 'color',
+              refs: [
+                { name: 'P', type: 'size' },
+                { name: 'M', type: 'size' },
+              ],
+            },
+          ],
+        },
+      },
+    };
+
+    const data = extractProduct(
+      `<h1>Camiseta</h1><script id="__NEXT_DATA__" type="application/json">${JSON.stringify(state)}</script>`,
+      'https://loja.example.com/p',
+    );
+
+    expect(data.sizes).toEqual(['P', 'M']);
+    expect(data.layers.sizes).toBe('embedded');
+  });
+
   it('Shopify: JSON público /products/<handle>.js', async () => {
     network = fakeNetwork({
       'loja.example.com/products/jaqueta': htmlRoute('shopify.html'),
@@ -173,6 +202,30 @@ describe('leitores de plataforma (camada 2)', () => {
     expect(data).toMatchObject({ name: 'Saia Woo', priceCents: 7990, description: 'Saia midi' });
     expect(data.sizes).toEqual(['GG', 'G']);
     expect(data.images).toHaveLength(1);
+  });
+
+  it('WooCommerce: usa o produto pai quando a variação vem primeiro', async () => {
+    network = fakeNetwork({
+      'loja.example.com/produto/camiseta-woo': {
+        type: 'text/html',
+        body: '<link href="/wp-content/plugins/woocommerce/a.css"><h1>Camiseta Woo</h1>',
+      },
+      'loja.example.com/wp-json/wc/store/products?slug=camiseta-woo': json(
+        'woocommerce-variation-first.json',
+      ),
+    });
+
+    const { data } = await extractFromUrl('https://loja.example.com/produto/camiseta-woo', {
+      renderer: null,
+    });
+
+    expect(data).toMatchObject({ priceCents: 3990, priceVaries: true, currency: 'BRL' });
+    expect(data.images).toEqual([
+      'https://loja.example.com/wp-content/uploads/frente.jpg',
+      'https://loja.example.com/wp-content/uploads/costas.jpg',
+    ]);
+    expect(data.sizes).toEqual(['G', 'GG', 'M', 'P']);
+    expect(data.variants).toEqual([{ size: 'M', color: 'Off-white' }]);
   });
 
   it('reconhece a mesma foto em tamanhos diferentes', () => {

@@ -119,7 +119,8 @@ function buildWarnings(
   if (data.layers.price === 'embedded' || data.layers.price === 'browser') {
     warnings.push('O preço foi lido do conteúdo da página; confira antes de publicar.');
   }
-  if (new Set(data.variants.map((v) => v.priceCents).filter(Boolean)).size > 1) {
+  const variantPrices = new Set(data.variants.map((v) => v.priceCents).filter(Boolean));
+  if (data.priceVaries || variantPrices.size > 1) {
     warnings.push('As variações têm preços diferentes; confira o preço do produto.');
   }
   const colors = [...new Set(data.variants.map((v) => v.color).filter(Boolean))];

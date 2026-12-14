@@ -133,6 +133,21 @@ function sizesOf(node: Node): string[] {
   return sizes.filter((size): size is string => Boolean(size) && looksLikeSize(size as string));
 }
 
+/**
+ * Seletor de cor e tamanho separado do nó do produto (Renner):
+ * `{ groupTwoId: 'size', groupOne: [{ refs: [{ type: 'size', name: 'M' }] }] }`
+ */
+function sizeGroupOf(node: Node): string[] {
+  if (node.groupOneId !== 'size' && node.groupTwoId !== 'size') return [];
+  const sizes = asArray(node.groupOne)
+    .filter(isRecord)
+    .flatMap((option) => [option, ...asArray(option.refs).filter(isRecord)])
+    .filter((option) => option.type === 'size')
+    .map((option) => normalizeSize(option.name))
+    .filter((size): size is string => Boolean(size));
+  return [...new Set(sizes)];
+}
+
 /** Sem acento, pontuação nem caixa, para comparar nomes */
 const simplify = (text: string) =>
   text
@@ -150,6 +165,7 @@ export function readEmbeddedState(page: Page, hint?: string): PartialProduct {
   const wanted = hint ? simplify(hint) : '';
   let best: { score: number; product: PartialProduct } | undefined;
   let visited = 0;
+  let groupSizes: string[] = [];
 
   const visit = (value: unknown, depth: number) => {
     if (depth > 12 || visited > 50_000) return;
@@ -160,6 +176,7 @@ export function readEmbeddedState(page: Page, hint?: string): PartialProduct {
     }
     if (!isRecord(value)) return;
     Object.values(value).forEach((child) => visit(child, depth + 1));
+    if (!groupSizes.length) groupSizes = sizeGroupOf(value);
 
     const name = firstText(value, NAME_KEYS);
     if (!name || name.length < 3) return;
@@ -184,5 +201,6 @@ export function readEmbeddedState(page: Page, hint?: string): PartialProduct {
   };
 
   stateTrees(page).forEach((tree) => visit(tree, 0));
-  return best?.product ?? {};
+  const product = best?.product ?? {};
+  return product.sizes?.length || !groupSizes.length ? product : { ...product, sizes: groupSizes };
 }

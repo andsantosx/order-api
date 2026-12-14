@@ -1,0 +1,53 @@
+[
+  {
+    "id": 2,
+    "type": "variation",
+    "parent": 1,
+    "slug": "camiseta-woo",
+    "name": "Camiseta Woo",
+    "prices": { "price": "5990", "currency_code": "BRL", "currency_minor_unit": 2 },
+    "attributes": [],
+    "images": [{ "src": "https://loja.example.com/wp-content/uploads/variacao.jpg" }]
+  },
+  {
+    "id": 1,
+    "type": "variable",
+    "parent": 0,
+    "slug": "camiseta-woo",
+    "name": "Camiseta Woo",
+    "prices": {
+      "price": "3990",
+      "price_range": { "min_amount": "3990", "max_amount": "6990" },
+      "currency_code": "BRL",
+      "currency_minor_unit": 2
+    },
+    "attributes": [
+      {
+        "name": "Cor",
+        "terms": [{ "name": "Off-white", "slug": "off-white" }]
+      },
+      {
+        "name": "Tamanho",
+        "terms": [
+          { "name": "G", "slug": "g" },
+          { "name": "GG", "slug": "gg" },
+          { "name": "M", "slug": "m" },
+          { "name": "P", "slug": "p" }
+        ]
+      }
+    ],
+    "variations": [
+      {
+        "id": 2,
+        "attributes": [
+          { "name": "Cor", "value": "off-white" },
+          { "name": "Tamanho", "value": "m" }
+        ]
+      }
+    ],
+    "images": [
+      { "src": "https://loja.example.com/wp-content/uploads/frente.jpg" },
+      { "src": "https://loja.example.com/wp-content/uploads/costas.jpg" }
+    ]
+  }
+]

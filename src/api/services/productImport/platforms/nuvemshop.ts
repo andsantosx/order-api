@@ -1,4 +1,4 @@
-import { PartialProduct, PlatformReader } from '../types';
+import { Page, PartialProduct, PlatformReader } from '../types';
 import { readAssignment } from '../embedded';
 import {
   absoluteUrl,
@@ -10,6 +10,27 @@ import {
   parseJson,
   parsePriceToCents,
 } from '../values';
+
+const IMAGE_PATH = /\.(jpe?g|png|webp|gif)$/i;
+
+/** A galeria também tem miniaturas com href="#" e botões de compartilhar */
+function galleryImages({ root, url }: Page): string[] {
+  const links = root.querySelectorAll(
+    '[data-store^="product-image"] a[href], a.js-product-slide-link',
+  );
+  const images = links.flatMap((link) => {
+    const href = link.getAttribute('href') ?? '';
+    const image = href.startsWith('#') ? undefined : absoluteUrl(href, url);
+    if (!image) return [];
+    const { hostname, pathname } = new URL(image);
+    const isImage =
+      link.classList.contains('js-product-slide-link') ||
+      IMAGE_PATH.test(pathname) ||
+      hostname.endsWith('.mitiendanube.com');
+    return isImage ? [image] : [];
+  });
+  return [...new Set(images)];
+}
 
 /** `LS.variants` / `data-variants` que o tema da Nuvemshop deixa na página */
 export const nuvemshop: PlatformReader = {
@@ -35,15 +56,11 @@ export const nuvemshop: PlatformReader = {
       });
     const product = readAssignment(page.html, 'LS.product');
     const prices = variants.map((v) => v.priceCents).filter((p): p is number => Boolean(p));
-    const gallery = page.root
-      .querySelectorAll('[data-store^="product-image"] a[href], a.js-product-slide-link')
-      .map((link) => absoluteUrl(link.getAttribute('href'), page.url));
-
     return {
       name: isRecord(product) ? cleanText(product.name) : undefined,
       priceCents: prices.length ? Math.min(...prices) : undefined,
-      images: [...gallery, ...variants.map((v) => v.image)].filter((image): image is string =>
-        Boolean(image),
+      images: [...galleryImages(page), ...variants.map((v) => v.image)].filter(
+        (image): image is string => Boolean(image),
       ),
       sizes: variants.map((v) => v.size).filter((size): size is string => Boolean(size)),
       variants: variants
