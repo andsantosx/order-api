@@ -15,12 +15,16 @@ import {
   NotHtmlError,
 } from './productImport/extractFromUrl';
 import { imageTypeOf } from './productImport/imageType';
-import { normalizeSourceUrl } from './productImport/normalizeUrl';
+import { runPool } from './productImport/pool';
+import { fetchTarget, normalizeSourceUrl } from './productImport/normalizeUrl';
 import { FetchError, MAX_IMAGE_BYTES, parseSafeUrl, safeFetch } from './productImport/safeFetch';
 import { MissingEntry } from './productImport/types';
+import { yupooPhotoRequest } from './productImport/platforms/yupoo';
 
 /** A função da Vercel encerra em 60 s: as fotos precisam terminar antes */
 const UPLOAD_LIMIT_MS = 52_000;
+/** Fotos baixadas e enviadas ao mesmo tempo */
+const COPY_CONCURRENCY = 4;
 const MAX_PIXELS = 40_000_000;
 const MIN_SIDE = 100;
 
@@ -70,47 +74,66 @@ async function toUploadable(buffer: Buffer): Promise<{ buffer: Buffer; mimetype:
 }
 
 /** Copia uma foto para o ImgBB da loja, sem remove.bg (é pago) */
-async function copyImage(url: string, fileName: string, deadline: number): Promise<string> {
+async function copyImage(
+  url: string,
+  fileName: string,
+  cutoff: number,
+  album?: string,
+): Promise<string> {
+  // Foto da Yupoo só baixa com o Referer do álbum (host permitido na allowlist do leitor)
+  const request = album ? yupooPhotoRequest(url, album) : undefined;
   const response = await safeFetch(url, {
     maxBytes: MAX_IMAGE_BYTES,
-    deadline,
+    deadline: cutoff,
     accept: 'image/webp,image/png,image/jpeg,image/gif',
+    ...request,
   });
   const { buffer, mimetype } = await toUploadable(response.body);
+  // Depois do corte a foto não sobe: ficaria órfã no ImgBB e gastaria cota
+  if (Date.now() >= cutoff) throw new Error('upload deadline');
   const uploaded = await uploadToImgBB(buffer, mimetype, fileName, { removeBackground: false });
   return uploaded.url;
 }
 
-async function copyImages(urls: string[], started: number): Promise<string[]> {
+/** Fotos copiadas na ordem do produto; as que não couberam no tempo são contadas à parte */
+async function copyImages(urls: string[], started: number, album?: string) {
+  const cutoff = started + UPLOAD_LIMIT_MS;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeUp = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () => reject(new Error('upload deadline')),
-      started + UPLOAD_LIMIT_MS - Date.now(),
-    );
+    timer = setTimeout(() => reject(new Error('upload deadline')), cutoff - Date.now());
   });
   timeUp.catch(() => undefined);
 
-  const results = await Promise.allSettled(
-    urls.map((url, index) =>
+  const outcomes = await runPool(
+    urls.map((url, index) => ({ url, index })),
+    COPY_CONCURRENCY,
+    cutoff,
+    ({ url, index }) =>
       Promise.race([
-        copyImage(url, `importado-${started}-${index + 1}.jpg`, started + FETCH_TOTAL_MS),
+        copyImage(url, `importado-${started}-${index + 1}.jpg`, cutoff, album),
         timeUp,
       ]),
-    ),
   );
   clearTimeout(timer);
-  return results
-    .filter((r): r is PromiseFulfilledResult<string> => r.status === 'fulfilled')
-    .map((r) => r.value);
+
+  const copied: string[] = [];
+  let failed = 0;
+  let skipped = 0;
+  for (const outcome of outcomes) {
+    if (outcome.status === 'done') copied.push(outcome.value);
+    else if (outcome.status === 'failed') failed += 1;
+    else skipped += 1;
+  }
+  return { copied, failed, skipped };
 }
 
 function buildWarnings(
   { data, usedBrowser }: Extraction,
   unknownSizes: string[],
   failedImages: number,
+  skippedImages: number,
 ): string[] {
-  const warnings: string[] = [];
+  const warnings: string[] = [...(data.notes ?? [])];
   if (data.priceCents && data.currency && data.currency.toUpperCase() !== 'BRL') {
     warnings.push(
       `O preço veio em ${data.currency.toUpperCase().slice(0, 3)}; converta para reais antes de publicar.`,
@@ -133,6 +156,7 @@ function buildWarnings(
     warnings.push(`Tamanhos que a loja não tem cadastrados: ${unknownSizes.join(', ')}.`);
   }
   if (failedImages) warnings.push(`${failedImages} foto(s) não puderam ser copiadas.`);
+  if (skippedImages) warnings.push(`${skippedImages} fotos não copiadas por tempo`);
   if (usedBrowser) warnings.push('A página precisou do navegador para ser lida.');
   return warnings;
 }
@@ -178,16 +202,20 @@ export class ProductImportService {
   }
 
   private async run(link: string) {
+    // Antes de tudo: o corte das fotos também conta o cold start e a consulta ao banco
+    const started = Date.now();
     parseSafeUrl(link);
     const sourceUrl = normalizeSourceUrl(link);
     await this.productService.assertNewSource(sourceUrl);
 
-    const started = Date.now();
-    const extraction = await extractFromUrl(link, { deadline: started + FETCH_TOTAL_MS });
+    const extraction = await extractFromUrl(fetchTarget(link), {
+      deadline: started + FETCH_TOTAL_MS,
+    });
     const { data } = extraction;
 
     const { sizeIds, unknownSizes } = await this.matchSizes(data.sizes);
-    const images = await copyImages(data.images, started);
+    const copy = await copyImages(data.images, started, sourceUrl);
+    const images = copy.copied;
 
     const product = await this.productService.createDraft({
       name: data.name!,
@@ -216,7 +244,7 @@ export class ProductImportService {
 
     return {
       product,
-      warnings: buildWarnings(extraction, unknownSizes, data.images.length - images.length),
+      warnings: buildWarnings(extraction, unknownSizes, copy.failed, copy.skipped),
       missing,
     };
   }

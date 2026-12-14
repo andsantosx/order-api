@@ -24,6 +24,7 @@ export type Layer =
   | 'nuvemshop'
   | 'woocommerce'
   | 'mercadolivre'
+  | 'yupoo'
   | 'browser';
 
 export interface Variant {
@@ -43,6 +44,8 @@ export interface PartialProduct {
   images?: string[];
   sizes?: string[];
   variants?: Variant[];
+  /** Avisos que o próprio leitor quer mostrar (ex.: preço em outra moeda) */
+  notes?: string[];
 }
 
 export interface ProductData extends PartialProduct {
@@ -69,4 +72,6 @@ export interface PlatformReader {
   fromHtml?(page: Page): PartialProduct;
   /** JSON público do próprio site; sempre pelo leitor seguro */
   fromApi?(page: Page, getJson: GetJson): Promise<PartialProduct>;
+  /** Roda antes das outras camadas e manda nas fotos (as de outras camadas não somam) */
+  authoritative?: boolean;
 }

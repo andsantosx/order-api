@@ -5,6 +5,7 @@ import {
   MAX_HTML_BYTES,
   parseSafeUrl,
   safeFetch,
+  transport,
 } from '../../api/services/productImport/safeFetch';
 import { fakeNetwork, PUBLIC_IP } from '../utils/fakeNetwork';
 
@@ -109,6 +110,27 @@ describe('proteção contra SSRF', () => {
     });
     expect(network.requests).toHaveLength(4);
     await expect(get('https://loja.example.com/2')).resolves.toMatchObject({ status: 200 });
+  });
+
+  it('não leva o cabeçalho extra para outro host num redirecionamento', async () => {
+    const hop = (to: string) => ({ status: 302, headers: { location: to } });
+    network = fakeNetwork({
+      'photo.yupoo.com/a.jpg': hop('/b.jpg'),
+      'photo.yupoo.com/b.jpg': hop('https://outro.example.com/c.jpg'),
+      'outro.example.com/c.jpg': { body: 'fim' },
+    });
+    const referer = 'https://loja.x.yupoo.com/albums/1';
+
+    await safeFetch('https://photo.yupoo.com/a.jpg', {
+      maxBytes: MAX_HTML_BYTES,
+      deadline: Date.now() + 5_000,
+      headers: { Referer: referer },
+    });
+
+    const sent = jest
+      .mocked(transport.request)
+      .mock.calls.map(([, options]) => (options.headers as Record<string, string>).Referer);
+    expect(sent).toEqual([referer, referer, undefined]);
   });
 
   it('limita o tamanho, também depois de descomprimir', async () => {
