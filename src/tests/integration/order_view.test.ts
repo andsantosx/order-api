@@ -221,6 +221,7 @@ describe('visão do pedido conforme quem pede', () => {
           id: expect.any(String),
           quantity: 1,
           size: '38',
+          color: null,
           unitPrice: 20000,
           totalPrice: 20000,
           product: { id: product.id, name: product.name, images: expect.any(Array) },

@@ -9,8 +9,8 @@ import { HTTP_STATUS } from '../../constants';
  * Recebe um arquivo via multipart/form-data (processado pelo multer),
  * repassa para o ImgBB e retorna a URL permanente da imagem.
  *
- * O processamento visual (redimensionamento 800×800, fundo branco) já foi
- * feito no frontend pelo Canvas API antes do envio.
+ * A API entrega a foto pronta: quadrado 1200×1200, fundo branco, foto inteira.
+ * Se o conteúdo da foto mudou (remoção de fundo), devolve `originalUrl` com a cópia original.
  */
 export async function uploadProductImage(
   req: Request,
@@ -33,5 +33,6 @@ export async function uploadProductImage(
     height: result.height,
     sizeBytes: result.size,
     backgroundRemoved: result.backgroundRemoved,
+    originalUrl: result.originalUrl ?? null,
   });
 }

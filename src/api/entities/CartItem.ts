@@ -34,6 +34,9 @@ export class CartItem {
   @Column()
   size!: string;
 
+  @Column({ type: 'varchar', length: 30, nullable: true })
+  color?: string | null;
+
   @Column({ default: 1 })
   quantity!: number;
 

@@ -19,6 +19,7 @@ import {
 } from '../../constants';
 import { sanitizeProductData } from '../../utils/sanitizer';
 import { executeInTransaction } from '../../utils/transaction';
+import { normalizeColors } from '../../utils/colors';
 import { injectable } from 'tsyringe';
 
 /**
@@ -63,9 +64,25 @@ export interface ProductFilters {
   status?: ProductStatus | 'all';
 }
 
+/** Foto enviada pelo admin: a URL ou a URL com a cópia original */
+export type ProductImageInput = string | { url: string; originalUrl?: string | null };
+
+/** Separa as URLs das fotos e guarda, por URL, a cópia original informada */
+function splitImageInputs(images?: ProductImageInput[]) {
+  const originals = new Map<string, string>();
+  const urls = images?.map((image) => {
+    if (typeof image === 'string') return image;
+    const url = image.url.trim();
+    if (image.originalUrl) originals.set(url, image.originalUrl);
+    return image.url;
+  });
+  return { urls, originals };
+}
+
 export interface CreateProductOptions {
   status?: ProductStatus;
   sourceUrl?: string;
+  colors?: string[];
 }
 
 /**
@@ -346,15 +363,16 @@ export class ProductService {
     categoryId: number,
     brandId: number | undefined,
     sizesData: { sizeId: number }[],
-    images?: string[],
+    images?: ProductImageInput[],
     isFeatured?: boolean,
     isCustomizable?: boolean,
-    { status = PRODUCT_STATUS.PUBLISHED, sourceUrl }: CreateProductOptions = {},
+    { status = PRODUCT_STATUS.PUBLISHED, sourceUrl, colors }: CreateProductOptions = {},
   ) {
     if (sourceUrl) await this.assertNewSource(sourceUrl);
 
     // Sanitização de dados
-    const sanitized = sanitizeProductData({ name, description, images });
+    const imageInputs = splitImageInputs(images);
+    const sanitized = sanitizeProductData({ name, description, images: imageInputs.urls });
     const safeName = sanitized.name || name;
     const safeDescription = sanitized.description;
     const safeImages = sanitized.images || [];
@@ -404,6 +422,7 @@ export class ProductService {
       this.productImageRepository.create({
         url,
         position: index,
+        originalUrl: imageInputs.originals.get(url) ?? null,
       }),
     );
     if (productImages.length > 0) {
@@ -422,6 +441,7 @@ export class ProductService {
       images: productImages,
       isFeatured: isFeatured || false,
       isCustomizable: isCustomizable || false,
+      colors: normalizeColors(colors),
       status,
       sourceUrl,
     });
@@ -448,10 +468,15 @@ export class ProductService {
     description?: string;
     currency: string;
     sizeIds: number[];
-    images: string[];
+    images: ProductImageInput[];
     sourceUrl: string;
   }) {
-    const sanitized = sanitizeProductData(data);
+    const imageInputs = splitImageInputs(data.images);
+    const sanitized = sanitizeProductData({
+      name: data.name,
+      description: data.description,
+      images: imageInputs.urls,
+    });
     const sizes = data.sizeIds.length
       ? await this.sizeRepository.findBy({ id: In(data.sizeIds) })
       : [];
@@ -465,7 +490,11 @@ export class ProductService {
       sourceUrl: data.sourceUrl,
       sizes: sizes.map((size) => this.productSizeRepository.create({ size })),
       images: (sanitized.images ?? []).map((url, position) =>
-        this.productImageRepository.create({ url, position }),
+        this.productImageRepository.create({
+          url,
+          position,
+          originalUrl: imageInputs.originals.get(url) ?? null,
+        }),
       ),
     });
     const saved = await this.saveUnlessDuplicate(product, data.sourceUrl);
@@ -544,17 +573,19 @@ export class ProductService {
       categoryId?: number;
       brandId?: number | null;
       sizes?: { sizeId: number }[];
-      images?: string[];
+      images?: ProductImageInput[];
       isFeatured?: boolean;
       isCustomizable?: boolean;
+      colors?: string[];
       status?: ProductStatus;
     },
   ) {
     // Sanitização de dados de entrada
+    const imageInputs = splitImageInputs(data.images);
     const sanitized = sanitizeProductData({
       name: data.name,
       description: data.description,
-      images: data.images,
+      images: imageInputs.urls,
     });
 
     // Executa toda a atualização dentro de uma transação para garantir integridade
@@ -583,6 +614,7 @@ export class ProductService {
       if (data.currency !== undefined) product.currency = data.currency;
       if (data.isFeatured !== undefined) product.isFeatured = data.isFeatured;
       if (data.isCustomizable !== undefined) product.isCustomizable = data.isCustomizable;
+      if (data.colors !== undefined) product.colors = normalizeColors(data.colors);
 
       // Atualiza categoria se fornecida
       if (data.categoryId !== undefined) {
@@ -615,6 +647,16 @@ export class ProductService {
 
       // Atualiza imagens se fornecidas
       if (sanitized.images) {
+        // A tela de edição reenvia só as URLs: a cópia original das fotos que ficam é preservada
+        const originals = new Map(imageInputs.originals);
+        const stored = await productImageRepo.find({
+          where: { product: { id } },
+          select: { id: true, url: true, originalUrl: true },
+        });
+        for (const old of stored) {
+          if (old.originalUrl && !originals.has(old.url)) originals.set(old.url, old.originalUrl);
+        }
+
         // Remove imagens antigas primeiro (previne linhas órfãs)
         if (product.images && product.images.length > 0) {
           await productImageRepo.remove(product.images);
@@ -626,6 +668,7 @@ export class ProductService {
           productImageRepo.create({
             url,
             position: index,
+            originalUrl: originals.get(url) ?? null,
             product, // Vincula explicitamente ao produto
           }),
         );

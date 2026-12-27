@@ -44,6 +44,7 @@ export const createOrderSchema = z.object({
             z.string().min(1, 'Tamanho inválido'),
             z.number().int().positive('Tamanho inválido'),
           ]),
+          color: z.string().trim().min(1, 'Cor inválida').max(30, 'Cor muito longa').optional(),
           customName: z.string().max(50, 'Nome muito longo').optional(),
           customNumber: z.string().max(10, 'Número muito longo').optional(),
         }),

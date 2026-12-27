@@ -30,18 +30,21 @@ export class OrderViewMapper {
       paymentMethod: order.paymentMethod,
       trackingCode: order.trackingCode,
       trackingUrl: order.trackingUrl,
-      items: (order.items ?? []).map(({ id, quantity, size, unitPrice, totalPrice, product }) => ({
-        id,
-        quantity,
-        size,
-        unitPrice,
-        totalPrice,
-        product: product && {
-          id: product.id,
-          name: product.name,
-          images: (product.images ?? []).map(({ url, position }) => ({ url, position })),
-        },
-      })),
+      items: (order.items ?? []).map(
+        ({ id, quantity, size, color, unitPrice, totalPrice, product }) => ({
+          id,
+          quantity,
+          size,
+          color,
+          unitPrice,
+          totalPrice,
+          product: product && {
+            id: product.id,
+            name: product.name,
+            images: (product.images ?? []).map(({ url, position }) => ({ url, position })),
+          },
+        }),
+      ),
       statusHistory: this.toRestrictedHistory(order.statusHistory ?? []),
     };
   }

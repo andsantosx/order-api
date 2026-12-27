@@ -33,6 +33,28 @@ describe('e-mail com dados de produto', () => {
     expect(sent[0].split(ESCAPED)).toHaveLength(3);
   });
 
+  it('mostra a cor do item, escapada, e não mostra linha de cor quando não há', async () => {
+    const item = { product: { name: 'Camisa' }, quantity: 1, unitPrice: 10000 };
+
+    await service.sendOrderConfirmation(
+      'teste@example.com',
+      'Cliente Teste',
+      '00000000-0000-0000-0000-000000000000',
+      20000,
+      undefined,
+      [
+        { ...item, color: 'Azul Marinho' },
+        { ...item, color: ATTACK },
+        { ...item, color: null },
+      ],
+    );
+
+    expect(sent[0]).toContain('Cor: Azul Marinho');
+    expect(sent[0]).toContain(`Cor: ${ESCAPED}`);
+    expect(sent[0]).not.toContain(ATTACK);
+    expect(sent[0].split('Cor: ')).toHaveLength(3);
+  });
+
   it('escapa o nome no aviso de produto novo', async () => {
     await service.sendNewProductEmail('teste@example.com', 'Cliente Teste', ATTACK, '/shop');
 

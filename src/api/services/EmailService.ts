@@ -14,6 +14,7 @@ interface IEmailItem {
   };
   quantity: number;
   unitPrice: number;
+  color?: string | null;
   customName?: string;
   customNumber?: string;
 }
@@ -137,6 +138,7 @@ export class EmailService {
                 <td style="padding: 16px 0; border-bottom: 1px solid #F0F0F0;">
                   <span style="color: #111111; font-weight: 600;">${escapeHtml(item.product?.name || 'Produto')}</span><br>
                   <span style="font-size: 13px; color: #666666;">Qtd: ${item.quantity} x ${basePriceFormatted}</span>
+                  ${item.color ? `<br><span style="font-size: 13px; color: #666666;">Cor: ${escapeHtml(item.color)}</span>` : ''}
                   ${
                     isCustom
                       ? `<br><span style="font-size: 12px; color: #5A4373; font-weight: 600;">Personalização: ${escapeHtml([item.customName, item.customNumber].filter(Boolean).join(' - '))} (+ ${customPriceFormatted})</span>`
