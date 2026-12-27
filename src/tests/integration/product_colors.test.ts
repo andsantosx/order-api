@@ -141,6 +141,63 @@ describe('cor como opção do produto', () => {
     });
   });
 
+  describe('foto original do produto', () => {
+    const photo = 'https://i.ibb.co/x/pronta.jpg';
+    const original = 'https://i.ibb.co/x/original.jpg';
+    const patch = (id: string, body: object) =>
+      request(app).patch(`/api/products/${id}`).set('Authorization', admin).send(body);
+    const originals = async (id: string) =>
+      (
+        await TestDataSource.query(
+          'SELECT url, original_url FROM product_images WHERE product_id = $1 ORDER BY position',
+          [id],
+        )
+      ).map((r: { url: string; original_url: string | null }) => [r.url, r.original_url]);
+
+    it('grava e devolve originalUrl; foto só com URL fica null (formato antigo continua valendo)', async () => {
+      const other = 'https://i.ibb.co/x/outra.jpg';
+      const res = await createProduct({ images: [{ url: photo, originalUrl: original }, other] });
+
+      expect(res.status).toBe(201);
+      expect(await originals(res.body.id)).toEqual([
+        [photo, original],
+        [other, null],
+      ]);
+      expect(res.body.images.map((i: { originalUrl: string | null }) => i.originalUrl)).toEqual([
+        original,
+        null,
+      ]);
+    });
+
+    it('PATCH que reenvia só as URLs preserva a original; foto nova entra com a dela', async () => {
+      const created = await createProduct({ images: [{ url: photo, originalUrl: original }] });
+      const id = created.body.id;
+      const fresh = 'https://i.ibb.co/x/nova.jpg';
+      const freshOriginal = 'https://i.ibb.co/x/nova-original.jpg';
+
+      const res = await patch(id, { images: [fresh, photo] });
+      expect(res.status).toBe(200);
+      expect(await originals(id)).toEqual([
+        [fresh, null],
+        [photo, original],
+      ]);
+
+      await patch(id, { images: [{ url: fresh, originalUrl: freshOriginal }, photo] });
+      expect(await originals(id)).toEqual([
+        [fresh, freshOriginal],
+        [photo, original],
+      ]);
+    });
+
+    it('recusa originalUrl que não seja URL de imagem válida', async () => {
+      const res = await createProduct({
+        images: [{ url: photo, originalUrl: 'javascript:alert(1)' }],
+      });
+
+      expect(res.status).toBe(400);
+    });
+  });
+
   describe('carrinho', () => {
     it('grava a cor do item e devolve no carrinho; sem cor fica null', async () => {
       const product = await newProduct(['Preto', 'Branco']);
@@ -256,7 +313,8 @@ describe('cor como opção do produto', () => {
       (
         await TestDataSource.query(
           `SELECT table_name || '.' || column_name AS name FROM information_schema.columns
-           WHERE column_name IN ('colors', 'color') AND table_name IN ('products', 'cart_items', 'order_items')`,
+           WHERE column_name IN ('colors', 'color', 'original_url')
+             AND table_name IN ('products', 'cart_items', 'order_items', 'product_images')`,
         )
       )
         .map((c: { name: string }) => c.name)
@@ -270,14 +328,21 @@ describe('cor como opção do produto', () => {
     await runner.release();
 
     expect(afterDown).toEqual([]);
-    expect(afterUp).toEqual(['cart_items.color', 'order_items.color', 'products.colors']);
+    expect(afterUp).toEqual([
+      'cart_items.color',
+      'order_items.color',
+      'product_images.original_url',
+      'products.colors',
+    ]);
     // Produto sem cor continua funcionando: o padrão do banco é {}
     const [{ colors }] = await TestDataSource.query(
       `INSERT INTO products (name, price_cents, currency, status) VALUES ('Sem cor', 100, 'BRL', 'published') RETURNING colors`,
     );
     expect(colors).toEqual([]);
     const diff = await TestDataSource.driver.createSchemaBuilder().log();
-    expect(diff.upQueries.map((q) => q.query).filter((q) => /"colors?"/.test(q))).toEqual([]);
+    expect(
+      diff.upQueries.map((q) => q.query).filter((q) => /"(colors?|original_url)"/.test(q)),
+    ).toEqual([]);
     expect(product.colors).toEqual(['Preto']);
   });
 });

@@ -4,6 +4,12 @@ import { imageUrlSchema } from '../../utils/validators';
 import { COLOR_MAX_LENGTH, COLORS_MAX_PER_PRODUCT, normalizeColors } from '../../utils/colors';
 
 /** Apara, descarta vazio e repetido (sem diferenciar maiúscula); até 12 cores de 1 a 30 caracteres */
+/** Foto do produto: só a URL, ou a URL com a cópia original (guardada quando o fundo foi removido) */
+const imageInputSchema = z.union([
+  imageUrlSchema,
+  z.object({ url: imageUrlSchema, originalUrl: imageUrlSchema.nullish() }),
+]);
+
 const colorsSchema = z
   .array(
     z.string().max(COLOR_MAX_LENGTH, `Cada cor deve ter no máximo ${COLOR_MAX_LENGTH} caracteres`),
@@ -65,7 +71,7 @@ export const createProductSchema = z.object({
       sizeIds: z
         .array(z.number().int().positive())
         .min(1, 'Produto deve ter pelo menos um tamanho'),
-      images: z.array(imageUrlSchema).min(1, 'Pelo menos uma imagem é obrigatória').optional(),
+      images: z.array(imageInputSchema).min(1, 'Pelo menos uma imagem é obrigatória').optional(),
       isFeatured: z.boolean().optional(),
       isCustomizable: z.boolean().optional(),
       colors: colorsSchema.optional(),
@@ -110,7 +116,7 @@ export const updateProductSchema = z.object({
     categoryId: z.number().int().positive().optional(),
     brandId: z.number().int().positive().optional(),
     sizeIds: z.array(z.number().int().positive()).min(1).optional(),
-    images: z.array(imageUrlSchema).min(1, 'Pelo menos uma imagem é obrigatória').optional(),
+    images: z.array(imageInputSchema).min(1, 'Pelo menos uma imagem é obrigatória').optional(),
     isFeatured: z.boolean().optional(),
     isCustomizable: z.boolean().optional(),
     colors: colorsSchema.optional(),

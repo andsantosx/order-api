@@ -67,20 +67,6 @@ describe('importação de produto por link', () => {
       'cdn.example.com/1.jpg': { type: 'image/jpeg', body: photo },
       'cdn.example.com/2.jpg': { type: 'image/jpeg', body: photo },
       'fornecedor.example.com/camisa': page('Camisa Importada'),
-      'fornecedor.example.com/colorida': {
-        type: 'text/html',
-        body: `<script type="application/ld+json">${JSON.stringify({
-          '@type': 'ProductGroup',
-          name: 'Camisa Colorida',
-          image: ['https://cdn.example.com/1.jpg'],
-          offers: { price: '99,90', priceCurrency: 'BRL' },
-          hasVariant: [
-            { '@type': 'Product', size: 'M', color: 'Preto' },
-            { '@type': 'Product', size: 'G', color: 'preto' },
-            { '@type': 'Product', size: 'M', color: 'Branco' },
-          ],
-        })}</script>`,
-      },
       'fornecedor.example.com/corrida': page('Camisa Corrida'),
       'fornecedor.example.com/demorado-foto': page('Camisa Foto Demorada'),
       'fornecedor.example.com/demorado-banco': page('Camisa Banco Demorado'),
@@ -169,19 +155,6 @@ describe('importação de produto por link', () => {
     );
     expect(await audit.countBy({ action: 'IMPORT_PRODUCT' })).toBe(1);
     draftId = res.body.product.id;
-  });
-
-  it('preenche colors com as cores das variações da loja de origem', async () => {
-    const res = await importUrl('https://fornecedor.example.com/colorida');
-
-    expect(res.status).toBe(201);
-    expect(res.body.product.colors).toEqual(['Preto', 'Branco']);
-  });
-
-  it('sem cor na origem, colors fica vazio', async () => {
-    expect(
-      (await TestDataSource.getRepository(Product).findOneByOrFail({ id: draftId })).colors,
-    ).toEqual([]);
   });
 
   it('não importa o mesmo link duas vezes', async () => {

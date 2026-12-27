@@ -15,4 +15,8 @@ export class ProductImage {
 
   @Column({ default: 0 })
   position!: number;
+
+  /** Foto original, guardada quando o conteúdo da foto foi alterado (ex.: fundo removido) */
+  @Column({ name: 'original_url', type: 'text', nullable: true })
+  originalUrl?: string | null;
 }

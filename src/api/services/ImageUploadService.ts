@@ -21,6 +21,8 @@ export interface ImgBBUploadResult {
   width: number;
   height: number;
   backgroundRemoved: boolean;
+  /** Cópia da foto antes de o conteúdo mudar (fundo removido); sem ela não há como voltar */
+  originalUrl?: string;
 }
 
 const REMOVE_BG_FAILED = 'remove.bg falhou; a foto sobe sem remover o fundo';
@@ -66,15 +68,25 @@ async function removeBackground(buffer: Buffer): Promise<Buffer | null> {
   }
 }
 
+/** Lado do quadrado branco em que toda foto de produto é entregue */
+export const PHOTO_CANVAS_SIZE = 1200;
+
 /**
- * Prepara a foto que não teve o fundo removido: sem moldura, só cabe em 1200x1200.
+ * Prepara a foto que não teve o fundo removido: quadrado 1200x1200 de fundo branco, a foto inteira
+ * (sem cortar nem distorcer) centralizada. O fundo da própria foto não muda.
  */
-async function normalizeOriginalImage(buffer: Buffer): Promise<Buffer> {
+export async function fitOnWhiteSquare(buffer: Buffer): Promise<Buffer> {
   try {
     return await sharp(buffer)
       .rotate() // orientação EXIF
-      .resize({ width: 1200, height: 1200, fit: 'inside', withoutEnlargement: true })
       .flatten({ background: '#ffffff' }) // JPEG não tem transparência; sem isto vira preto
+      .resize({
+        width: PHOTO_CANVAS_SIZE,
+        height: PHOTO_CANVAS_SIZE,
+        fit: 'contain',
+        background: '#ffffff',
+        kernel: sharp.kernel.lanczos3,
+      })
       .jpeg({ quality: 92 })
       .toBuffer();
   } catch {
@@ -87,7 +99,7 @@ async function normalizeOriginalImage(buffer: Buffer): Promise<Buffer> {
 
 async function processImageWithWhiteBackground(inputBuffer: Buffer): Promise<Buffer> {
   // Canvas gigante em 1200x1200 (HD) para ter muito mais pixels e qualidade visual
-  const canvasSize = 1200;
+  const canvasSize = PHOTO_CANVAS_SIZE;
 
   // Voltamos para a SUA proporção original: A blusa ocupa exatamente 71% do quadro (852px)
   // Isso garante que a quantidade de fundo branco seja MILIMETRICAMENTE igual ao resto da loja
@@ -135,44 +147,19 @@ async function processImageWithWhiteBackground(inputBuffer: Buffer): Promise<Buf
   return finalImage;
 }
 
-/**
- * Fluxo completo de upload:
- * 1. Remove background (remove.bg), salvo com `removeBackground: false`
- * 2. Processa com Sharp (1200x1200, fundo branco; se a remoção falhar, mantém o fundo)
- * 3. Envia para ImgBB
- */
-export async function uploadToImgBB(
-  buffer: Buffer,
-  mimetype: string,
-  originalname: string,
-  options: { removeBackground?: boolean } = {},
-): Promise<ImgBBUploadResult> {
-  // Validação de tipo de arquivo
-  if (!ALLOWED_MIME_TYPES.includes(mimetype)) {
-    throw new AppError(
-      `Tipo de arquivo não permitido: ${mimetype}. Use JPEG, PNG, WEBP ou GIF.`,
-      HTTP_STATUS.BAD_REQUEST,
-    );
-  }
+interface ImgBBData {
+  url: string;
+  display_url: string;
+  delete_url: string;
+  size: number;
+  width: number;
+  height: number;
+}
 
-  // Validação de tamanho (12MB limite do remove.bg)
-  if (buffer.length > MAX_SIZE_BYTES) {
-    throw new AppError(
-      `Arquivo muito grande (${(buffer.length / 1024 / 1024).toFixed(1)}MB). Limite do remove.bg: 12MB.`,
-      HTTP_STATUS.BAD_REQUEST,
-    );
-  }
-
-  // 1. Remove o fundo (o remove.bg cobra por foto: a importação por link não usa)
-  const noBgBuffer = options.removeBackground === false ? null : await removeBackground(buffer);
-
-  // 2. Padroniza a imagem
-  const finalBuffer = noBgBuffer
-    ? await processImageWithWhiteBackground(noBgBuffer)
-    : await normalizeOriginalImage(buffer);
-
-  // 3. Converte para base64 para envio ao ImgBB
-  const base64Image = finalBuffer.toString('base64');
+/** Hospeda a foto no ImgBB e devolve os dados do arquivo */
+async function hostOnImgBB(image: Buffer, originalname: string): Promise<ImgBBData> {
+  // Converte para base64 para envio ao ImgBB
+  const base64Image = image.toString('base64');
 
   const params = new URLSearchParams();
   params.append('key', env.IMGBB_API_KEY);
@@ -220,13 +207,69 @@ export async function uploadToImgBB(
 
   log.info('Upload de imagem concluído com sucesso', { url: data.data.url });
 
+  return data.data;
+}
+
+/**
+ * Fluxo completo de upload:
+ * 1. Remove background (remove.bg), salvo com `removeBackground: false`
+ * 2. Processa com Sharp (1200x1200, fundo branco; se a remoção falhar, mantém o fundo)
+ * 3. Envia para ImgBB
+ */
+export async function uploadToImgBB(
+  buffer: Buffer,
+  mimetype: string,
+  originalname: string,
+  options: { removeBackground?: boolean } = {},
+): Promise<ImgBBUploadResult> {
+  // Validação de tipo de arquivo
+  if (!ALLOWED_MIME_TYPES.includes(mimetype)) {
+    throw new AppError(
+      `Tipo de arquivo não permitido: ${mimetype}. Use JPEG, PNG, WEBP ou GIF.`,
+      HTTP_STATUS.BAD_REQUEST,
+    );
+  }
+
+  // Validação de tamanho (12MB limite do remove.bg)
+  if (buffer.length > MAX_SIZE_BYTES) {
+    throw new AppError(
+      `Arquivo muito grande (${(buffer.length / 1024 / 1024).toFixed(1)}MB). Limite do remove.bg: 12MB.`,
+      HTTP_STATUS.BAD_REQUEST,
+    );
+  }
+
+  // 1. Remove o fundo (o remove.bg cobra por foto: a importação por link não usa)
+  const noBgBuffer = options.removeBackground === false ? null : await removeBackground(buffer);
+
+  // 2. Padroniza a imagem
+  const contentChanged = noBgBuffer !== null;
+  const finalBuffer = noBgBuffer
+    ? await processImageWithWhiteBackground(noBgBuffer)
+    : await fitOnWhiteSquare(buffer);
+
+  // 3. Envia a foto pronta
+  const data = await hostOnImgBB(finalBuffer, originalname);
+
+  // 4. Mudou o conteúdo da foto: guarda a original (mesmo ImgBB) para poder voltar.
+  // Falha aqui não derruba o upload da foto pronta.
+  let originalUrl: string | undefined;
+  if (contentChanged) {
+    originalUrl = await hostOnImgBB(buffer, `${originalname.replace(/\.[^/.]+$/, '')}-original`)
+      .then((original) => original.url)
+      .catch((error) => {
+        log.warn('Cópia da foto original não foi guardada', { error: (error as Error).name });
+        return undefined;
+      });
+  }
+
   return {
-    url: data.data.url,
-    displayUrl: data.data.display_url,
-    deleteUrl: data.data.delete_url,
-    size: data.data.size,
-    width: data.data.width,
-    height: data.data.height,
+    url: data.url,
+    displayUrl: data.display_url,
+    deleteUrl: data.delete_url,
+    size: data.size,
+    width: data.width,
+    height: data.height,
     backgroundRemoved: noBgBuffer !== null,
+    originalUrl,
   };
 }
