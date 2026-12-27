@@ -20,6 +20,7 @@ import { fetchTarget, normalizeSourceUrl } from './productImport/normalizeUrl';
 import { FetchError, MAX_IMAGE_BYTES, parseSafeUrl, safeFetch } from './productImport/safeFetch';
 import { MissingEntry } from './productImport/types';
 import { yupooPhotoRequest } from './productImport/platforms/yupoo';
+import { COLOR_MAX_LENGTH } from '../../utils/colors';
 
 /** A função da Vercel encerra em 60 s: as fotos precisam terminar antes */
 const UPLOAD_LIMIT_MS = 52_000;
@@ -225,6 +226,10 @@ export class ProductImportService {
       sizeIds,
       images,
       sourceUrl,
+      // Só o que a loja de origem declara como cor da variação; sem isso fica vazio e o admin edita
+      colors: data.variants
+        .map((v) => v.color ?? '')
+        .filter((color) => color.length <= COLOR_MAX_LENGTH),
     });
 
     const missing: MissingEntry[] = extraction.missing.filter((m) => m.field !== 'sizes');

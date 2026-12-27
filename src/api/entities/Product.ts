@@ -57,6 +57,10 @@ export class Product {
   @Column({ name: 'is_customizable', type: 'boolean', default: false })
   isCustomizable!: boolean;
 
+  /** Cores disponíveis (nomes livres); vazio = produto sem escolha de cor */
+  @Column({ type: 'text', array: true, default: () => "'{}'" })
+  colors!: string[];
+
   /** Rascunho não aparece na loja nem pode ser comprado */
   @Column({ type: 'varchar', length: 16, default: PRODUCT_STATUS.PUBLISHED })
   status!: ProductStatus;

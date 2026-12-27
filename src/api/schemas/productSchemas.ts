@@ -1,6 +1,19 @@
 import { z } from 'zod';
 import { PRODUCT_STATUS, VALIDATION } from '../../constants';
 import { imageUrlSchema } from '../../utils/validators';
+import { COLOR_MAX_LENGTH, COLORS_MAX_PER_PRODUCT, normalizeColors } from '../../utils/colors';
+
+/** Apara, descarta vazio e repetido (sem diferenciar maiúscula); até 12 cores de 1 a 30 caracteres */
+const colorsSchema = z
+  .array(
+    z.string().max(COLOR_MAX_LENGTH, `Cada cor deve ter no máximo ${COLOR_MAX_LENGTH} caracteres`),
+  )
+  .transform(normalizeColors)
+  .pipe(
+    z
+      .array(z.string())
+      .max(COLORS_MAX_PER_PRODUCT, `Informe no máximo ${COLORS_MAX_PER_PRODUCT} cores`),
+  );
 
 const statusSchema = z.enum([PRODUCT_STATUS.DRAFT, PRODUCT_STATUS.PUBLISHED]);
 
@@ -55,6 +68,7 @@ export const createProductSchema = z.object({
       images: z.array(imageUrlSchema).min(1, 'Pelo menos uma imagem é obrigatória').optional(),
       isFeatured: z.boolean().optional(),
       isCustomizable: z.boolean().optional(),
+      colors: colorsSchema.optional(),
       status: statusSchema.optional(),
       sourceUrl: z
         .string()
@@ -99,6 +113,7 @@ export const updateProductSchema = z.object({
     images: z.array(imageUrlSchema).min(1, 'Pelo menos uma imagem é obrigatória').optional(),
     isFeatured: z.boolean().optional(),
     isCustomizable: z.boolean().optional(),
+    colors: colorsSchema.optional(),
     status: statusSchema.optional(),
   }),
 });

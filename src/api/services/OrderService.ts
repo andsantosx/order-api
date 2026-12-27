@@ -31,6 +31,7 @@ import { OrderViewMapper } from '../mappers/OrderViewMapper';
 import { OrderHistoryService } from './OrderHistoryService';
 import { OrderDomainEvent, ChangedByRole } from '../../types/domain-enums';
 import { ShippingAddressData, OrderItemInput } from '../../types';
+import { resolveProductColor } from '../../utils/colors';
 import { Coupon } from '../entities/Coupon';
 import { CouponUserUsage } from '../entities/CouponUserUsage';
 import { injectable } from 'tsyringe';
@@ -465,6 +466,9 @@ export class OrderService {
       });
       if (!productSize) throw new AppError(`Tamanho indisponível`, HTTP_STATUS.BAD_REQUEST);
 
+      if (resolveProductColor(product.colors, item.color) === undefined)
+        throw new AppError(`Escolha uma cor válida para ${product.name}`, HTTP_STATUS.BAD_REQUEST);
+
       // Coleta os preços BASE para a promoção
       for (let i = 0; i < item.quantity; i++) {
         allItemPrices.push(product.priceCents);
@@ -753,6 +757,8 @@ export class OrderService {
               (item.customName || item.customNumber ? MONEY.CUSTOMIZATION_COST_CENTS : 0)) *
             item.quantity,
           size: sizeNamesMap.get(item.size.toString())!,
+          // Nome canônico do produto; já validado antes de chegar aqui
+          color: resolveProductColor(product.colors, item.color) ?? null,
           customName: item.customName,
           customNumber: item.customNumber,
         });

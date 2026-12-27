@@ -144,6 +144,7 @@ export class ProductController {
         images,
         isFeatured,
         isCustomizable,
+        colors,
         status,
         sourceUrl,
       } = req.body;
@@ -166,7 +167,7 @@ export class ProductController {
         images,
         isFeatured,
         isCustomizable,
-        { status, sourceUrl: sourceUrl ? normalizeSourceUrl(sourceUrl) : undefined },
+        { status, sourceUrl: sourceUrl ? normalizeSourceUrl(sourceUrl) : undefined, colors },
       );
       res.status(201).json(product);
     } catch (error) {

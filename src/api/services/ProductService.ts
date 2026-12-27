@@ -19,6 +19,7 @@ import {
 } from '../../constants';
 import { sanitizeProductData } from '../../utils/sanitizer';
 import { executeInTransaction } from '../../utils/transaction';
+import { COLORS_MAX_PER_PRODUCT, normalizeColors } from '../../utils/colors';
 import { injectable } from 'tsyringe';
 
 /**
@@ -66,6 +67,7 @@ export interface ProductFilters {
 export interface CreateProductOptions {
   status?: ProductStatus;
   sourceUrl?: string;
+  colors?: string[];
 }
 
 /**
@@ -349,7 +351,7 @@ export class ProductService {
     images?: string[],
     isFeatured?: boolean,
     isCustomizable?: boolean,
-    { status = PRODUCT_STATUS.PUBLISHED, sourceUrl }: CreateProductOptions = {},
+    { status = PRODUCT_STATUS.PUBLISHED, sourceUrl, colors }: CreateProductOptions = {},
   ) {
     if (sourceUrl) await this.assertNewSource(sourceUrl);
 
@@ -422,6 +424,7 @@ export class ProductService {
       images: productImages,
       isFeatured: isFeatured || false,
       isCustomizable: isCustomizable || false,
+      colors: normalizeColors(colors),
       status,
       sourceUrl,
     });
@@ -450,6 +453,7 @@ export class ProductService {
     sizeIds: number[];
     images: string[];
     sourceUrl: string;
+    colors?: string[];
   }) {
     const sanitized = sanitizeProductData(data);
     const sizes = data.sizeIds.length
@@ -461,6 +465,7 @@ export class ProductService {
       priceCents: data.priceCents,
       description: sanitized.description?.slice(0, VALIDATION.PRODUCT_DESCRIPTION_MAX_LENGTH),
       currency: data.currency,
+      colors: normalizeColors(data.colors).slice(0, COLORS_MAX_PER_PRODUCT),
       status: PRODUCT_STATUS.DRAFT,
       sourceUrl: data.sourceUrl,
       sizes: sizes.map((size) => this.productSizeRepository.create({ size })),
@@ -547,6 +552,7 @@ export class ProductService {
       images?: string[];
       isFeatured?: boolean;
       isCustomizable?: boolean;
+      colors?: string[];
       status?: ProductStatus;
     },
   ) {
@@ -583,6 +589,7 @@ export class ProductService {
       if (data.currency !== undefined) product.currency = data.currency;
       if (data.isFeatured !== undefined) product.isFeatured = data.isFeatured;
       if (data.isCustomizable !== undefined) product.isCustomizable = data.isCustomizable;
+      if (data.colors !== undefined) product.colors = normalizeColors(data.colors);
 
       // Atualiza categoria se fornecida
       if (data.categoryId !== undefined) {

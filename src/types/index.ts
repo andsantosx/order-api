@@ -59,6 +59,9 @@ export interface OrderItemInput {
   /** Tamanho selecionado */
   size: number | string;
 
+  /** Cor escolhida (obrigatória quando o produto tem cores) */
+  color?: string;
+
   /** Nome para personalização */
   customName?: string;
 

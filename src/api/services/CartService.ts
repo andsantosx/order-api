@@ -7,10 +7,12 @@ import { injectable } from 'tsyringe';
 import { AppError } from '../middlewares/errorHandler';
 import { HTTP_STATUS, PRODUCT_STATUS } from '../../constants';
 import { In } from 'typeorm';
+import { normalizeColorName } from '../../utils/colors';
 
 export interface ISyncCartItem {
   productId: string;
   size: string;
+  color?: string | null;
   quantity: number;
   customName?: string;
   customNumber?: string;
@@ -75,6 +77,7 @@ export class CartService {
           userId,
           productId: item.productId,
           size: item.size,
+          color: normalizeColorName(item.color),
           quantity: item.quantity,
           customName: item.customName || undefined,
           customNumber: item.customNumber || undefined,

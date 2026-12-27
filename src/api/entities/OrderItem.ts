@@ -21,6 +21,9 @@ export class OrderItem {
   @Column({ nullable: true })
   size?: string;
 
+  @Column({ type: 'varchar', length: 30, nullable: true })
+  color?: string | null;
+
   @Column({ name: 'custom_name', length: 50, nullable: true })
   customName?: string;
 
