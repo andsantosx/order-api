@@ -8,6 +8,8 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  */
 export class AddColorToProductsAndItems1796740000000 implements MigrationInterface {
   public async up(queryRunner: QueryRunner): Promise<void> {
+    // Falha rápido em vez de travar a loja atrás de uma query longa
+    await queryRunner.query(`SET LOCAL lock_timeout = '5s'`);
     await queryRunner.query(
       `ALTER TABLE "products" ADD COLUMN IF NOT EXISTS "colors" text[] NOT NULL DEFAULT '{}'`,
     );
@@ -23,6 +25,7 @@ export class AddColorToProductsAndItems1796740000000 implements MigrationInterfa
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {
+    await queryRunner.query(`SET LOCAL lock_timeout = '5s'`);
     await queryRunner.query(`ALTER TABLE "product_images" DROP COLUMN IF EXISTS "original_url"`);
     await queryRunner.query(`ALTER TABLE "order_items" DROP COLUMN IF EXISTS "color"`);
     await queryRunner.query(`ALTER TABLE "cart_items" DROP COLUMN IF EXISTS "color"`);

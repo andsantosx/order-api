@@ -154,7 +154,7 @@ describe('cor como opção do produto', () => {
         )
       ).map((r: { url: string; original_url: string | null }) => [r.url, r.original_url]);
 
-    it('grava e devolve originalUrl; foto só com URL fica null (formato antigo continua valendo)', async () => {
+    it('grava originalUrl; foto só com URL fica null (formato antigo continua valendo)', async () => {
       const other = 'https://i.ibb.co/x/outra.jpg';
       const res = await createProduct({ images: [{ url: photo, originalUrl: original }, other] });
 
@@ -163,10 +163,25 @@ describe('cor como opção do produto', () => {
         [photo, original],
         [other, null],
       ]);
-      expect(res.body.images.map((i: { originalUrl: string | null }) => i.originalUrl)).toEqual([
-        original,
-        null,
-      ]);
+    });
+
+    it('originalUrl não sai em nenhuma resposta pública de produto', async () => {
+      const res = await createProduct({
+        name: 'Camisa Foto Original',
+        images: [{ url: photo, originalUrl: original }],
+      });
+      const id = res.body.id;
+
+      const detail = await request(app).get(`/api/products/${id}`);
+      const list = await request(app).get('/api/products').query({ search: 'Foto Original' });
+
+      expect(detail.status).toBe(200);
+      expect(detail.body.images).toEqual([expect.objectContaining({ url: photo })]);
+      expect(list.body.data).toHaveLength(1);
+      expect(JSON.stringify([res.body, detail.body, list.body])).not.toContain(original);
+      expect(JSON.stringify([detail.body, list.body])).not.toContain('originalUrl');
+      // continua gravada no banco
+      expect(await originals(id)).toEqual([[photo, original]]);
     });
 
     it('PATCH que reenvia só as URLs preserva a original; foto nova entra com a dela', async () => {

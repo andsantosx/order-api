@@ -205,7 +205,7 @@ async function hostOnImgBB(image: Buffer, originalname: string): Promise<ImgBBDa
     );
   }
 
-  log.info('Upload de imagem concluído com sucesso', { url: data.data.url });
+  log.info('Upload de imagem concluído com sucesso', { sizeBytes: data.data.size });
 
   return data.data;
 }

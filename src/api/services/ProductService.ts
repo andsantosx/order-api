@@ -649,7 +649,11 @@ export class ProductService {
       if (sanitized.images) {
         // A tela de edição reenvia só as URLs: a cópia original das fotos que ficam é preservada
         const originals = new Map(imageInputs.originals);
-        for (const old of product.images ?? []) {
+        const stored = await productImageRepo.find({
+          where: { product: { id } },
+          select: { id: true, url: true, originalUrl: true },
+        });
+        for (const old of stored) {
           if (old.originalUrl && !originals.has(old.url)) originals.set(old.url, old.originalUrl);
         }
 

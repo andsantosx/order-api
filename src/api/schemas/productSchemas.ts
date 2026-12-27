@@ -3,13 +3,13 @@ import { PRODUCT_STATUS, VALIDATION } from '../../constants';
 import { imageUrlSchema } from '../../utils/validators';
 import { COLOR_MAX_LENGTH, COLORS_MAX_PER_PRODUCT, normalizeColors } from '../../utils/colors';
 
-/** Apara, descarta vazio e repetido (sem diferenciar maiúscula); até 12 cores de 1 a 30 caracteres */
 /** Foto do produto: só a URL, ou a URL com a cópia original (guardada quando o fundo foi removido) */
 const imageInputSchema = z.union([
   imageUrlSchema,
   z.object({ url: imageUrlSchema, originalUrl: imageUrlSchema.nullish() }),
 ]);
 
+/** Apara, descarta vazio e repetido (sem diferenciar maiúscula); até 12 cores de 1 a 30 caracteres */
 const colorsSchema = z
   .array(
     z.string().max(COLOR_MAX_LENGTH, `Cada cor deve ter no máximo ${COLOR_MAX_LENGTH} caracteres`),
